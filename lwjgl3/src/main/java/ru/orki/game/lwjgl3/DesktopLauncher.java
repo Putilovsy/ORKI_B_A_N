@@ -10,8 +10,8 @@ import ru.orki.game.MainGame;
 public class DesktopLauncher {
     public static void main(String[] args) {
         Lwjgl3ApplicationConfiguration config = new Lwjgl3ApplicationConfiguration();
-        config.setTitle("Gotham: After Dark - Prototype");
-        config.setWindowedMode(480, 800);
+        config.setTitle("Gotham: After Dark - Alpha");
+        config.setWindowedMode(720, 1200);
         config.useVsync(true);
         config.setForegroundFPS(30);
         

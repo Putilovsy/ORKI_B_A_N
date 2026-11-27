@@ -5,6 +5,8 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.utils.viewport.FitViewport;
+import ru.orki.game.systems.GameRun;
 import ru.orki.game.screens.MainMenuScreen;
 
 /**
@@ -18,9 +20,11 @@ public class MainGame extends Game {
     private SpriteBatch batch;
     private BitmapFont font;
     private GlyphLayout glyphLayout;
+    private FitViewport viewport;
 
     @Override
     public void create() {
+        viewport = new FitViewport(GameRun.WIDTH, GameRun.HEIGHT);
         shapeRenderer = new ShapeRenderer();
         batch = new SpriteBatch();
         font = new BitmapFont(); // Встроенный шрифт LibGDX Arial
@@ -44,6 +48,18 @@ public class MainGame extends Game {
 
     public GlyphLayout getGlyphLayout() {
         return glyphLayout;
+    }
+
+    public FitViewport getViewport() {
+        return viewport;
+    }
+
+    @Override
+    public void resize(int width, int height) {
+        viewport.update(width, height, true);
+        batch.setProjectionMatrix(viewport.getCamera().combined);
+        shapeRenderer.setProjectionMatrix(viewport.getCamera().combined);
+        super.resize(width, height);
     }
 
     @Override

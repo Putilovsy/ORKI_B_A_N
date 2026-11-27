@@ -2,183 +2,166 @@ package ru.orki.game.screens;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
-import com.badlogic.gdx.Screen;
+import com.badlogic.gdx.Preferences;
+import com.badlogic.gdx.ScreenAdapter;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
-import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Circle;
+import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.ScreenUtils;
 import ru.orki.game.MainGame;
+import ru.orki.game.entities.Bullet;
+import ru.orki.game.entities.Enemy;
+import ru.orki.game.systems.GameRun;
 
-/**
- * Экран геймплея (прототип).
- * Содержит движение квадрата в ограниченном пространстве дороги.
- */
-public class GameScreen implements Screen {
-
+public class GameScreen extends ScreenAdapter {
     private final MainGame game;
-    private final ShapeRenderer shapeRenderer;
+    private final GameRun run = new GameRun();
+    private final ShapeRenderer shapes;
     private final SpriteBatch batch;
     private final BitmapFont font;
-    private final GlyphLayout layout;
-
-    // Границы дорожного полотна (ограниченное пространство)
-    private static final float ROAD_LEFT = 60f;
-    private static final float ROAD_RIGHT = 420f;
-
-    // Параметры квадрата игрока
-    private static final float SQUARE_SIZE = 40f;
-    private static final float MOVE_SPEED = 300f; // пикселей в секунду
-
-    private static final float HP_BAR_X = 20f;
-    private static final float HP_BAR_Y = 748f;
-    private static final float HP_BAR_WIDTH = 140f;
-    private static final float HP_BAR_HEIGHT = 18f;
-
-    private static final float SKILL_RADIUS = 26f;
-    private static final float SKILL_CENTER_Y = 46f;
-    private static final float SKILL1_CENTER_X = 204f;
-    private static final float SKILL2_CENTER_X = 276f;
-
-    private float squareX;
-    private float squareY;
+    private final Preferences records;
+    private int bestScore;
 
     public GameScreen(MainGame game) {
         this.game = game;
-        this.shapeRenderer = game.getShapeRenderer();
-        this.batch = game.getBatch();
-        this.font = game.getFont();
-        this.layout = game.getGlyphLayout();
-
-        // Начальная позиция квадрата — по центру дороги в нижней части экрана
-        this.squareX = (ROAD_LEFT + ROAD_RIGHT - SQUARE_SIZE) / 2f;
-        this.squareY = 80f;
-    }
-
-    @Override
-    public void show() {
+        shapes = game.getShapeRenderer();
+        batch = game.getBatch();
+        font = game.getFont();
+        records = Gdx.app.getPreferences("gotham-after-dark");
+        bestScore = records.getInteger("bestScore", 0);
     }
 
     @Override
     public void render(float delta) {
-        // Выход из теста геймплея обратно в главное меню по нажатию ESC
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
             game.setScreen(new MainMenuScreen(game));
             return;
         }
-
-        // 1. Управление (клавиши A/D и Стрелки влево/вправо)
-        if (Gdx.input.isKeyPressed(Input.Keys.LEFT) || Gdx.input.isKeyPressed(Input.Keys.A)) {
-            squareX -= MOVE_SPEED * delta;
+        if (run.getHp() > 0) {
+            int moveX = 0;
+            if (Gdx.input.isKeyPressed(Input.Keys.A)) moveX--;
+            if (Gdx.input.isKeyPressed(Input.Keys.D)) moveX++;
+            boolean shooting = Gdx.input.isKeyPressed(Input.Keys.SPACE);
+            // Ограничиваем скачок времени, например после перетаскивания окна.
+            run.update(Math.min(delta, 0.05f), moveX, shooting);
+            if (run.getHp() == 0 && run.getScore() > bestScore) {
+                bestScore = run.getScore();
+                records.putInteger("bestScore", bestScore).flush();
+            }
+        } else if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER)) {
+            game.setScreen(new GameScreen(game));
+            return;
         }
-        if (Gdx.input.isKeyPressed(Input.Keys.RIGHT) || Gdx.input.isKeyPressed(Input.Keys.D)) {
-            squareX += MOVE_SPEED * delta;
+
+        ScreenUtils.clear(0.04f, 0.06f, 0.09f, 1);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        drawRoad();
+        drawTraffic();
+        drawPanel();
+        shapes.end();
+        drawText();
+    }
+
+    private void drawRoad() {
+        shapes.setColor(0.12f, 0.14f, 0.18f, 1);
+        shapes.rect(GameRun.ROAD_LEFT, 0, GameRun.ROAD_RIGHT - GameRun.ROAD_LEFT, GameRun.HEIGHT);
+        shapes.setColor(Color.SLATE);
+        shapes.rect(GameRun.ROAD_LEFT - 4, 0, 4, GameRun.HEIGHT);
+        shapes.rect(GameRun.ROAD_RIGHT, 0, 4, GameRun.HEIGHT);
+        float offset = run.getDistance() % 80;
+        for (float y = -offset; y < GameRun.HEIGHT; y += 80) {
+            shapes.rect(178, y, 4, 38);
+            shapes.rect(298, y, 4, 38);
         }
+        Circle pit = run.getPothole();
+        if (pit != null) {
+            shapes.setColor(0.48f, 0.44f, 0.39f, 1);
+            shapes.circle(pit.x, pit.y, pit.radius, 9);
+            shapes.setColor(0.045f, 0.04f, 0.05f, 1);
+            shapes.circle(pit.x + 1, pit.y + 2, pit.radius - 4, 9);
+        }
+    }
 
-        // 2. Ограничение перемещения в пределах дорожного полотна
-        float minX = ROAD_LEFT;
-        float maxX = ROAD_RIGHT - SQUARE_SIZE;
-        squareX = MathUtils.clamp(squareX, minX, maxX);
+    private void drawTraffic() {
+        for (Enemy enemy : run.enemies) {
+            Rectangle b = enemy.bounds;
+            Color color = switch (enemy.type) {
+                case MOTORCYCLE -> Color.ORANGE;
+                case PICKUP -> Color.FIREBRICK;
+                case BOSS_VAN -> Color.PURPLE;
+            };
+            shapes.setColor(color);
+            shapes.rect(b.x, b.y, b.width, b.height);
+            shapes.setColor(Color.LIGHT_GRAY);
+            shapes.rect(b.x + 4, b.y + 7, b.width - 8, 5);
+        }
+        Rectangle p = run.player;
+        shapes.setColor(Color.SLATE);
+        shapes.rect(p.x - 1, p.y - 1, p.width + 2, p.height + 2);
+        shapes.setColor(run.getDamageTimer() > 0 ? Color.WHITE : Color.BLACK);
+        shapes.rect(p.x, p.y, p.width, p.height);
+        shapes.setColor(Color.NAVY);
+        shapes.rect(p.x + 4, p.y + p.height - 14, p.width - 8, 8);
 
-        // 3. Очистка экрана (темный фон)
-        ScreenUtils.clear(0.08f, 0.09f, 0.12f, 1.0f);
+        for (Bullet bullet : run.bullets) {
+            Rectangle b = bullet.bounds;
+            if (bullet.type == Bullet.Type.BARREL) {
+                drawBarrel(b, bullet.getBarrelHp());
+            } else {
+                shapes.setColor(bullet.type == Bullet.Type.PLAYER_SHOT ? Color.LIME : Color.SCARLET);
+                shapes.rect(b.x, b.y, b.width, b.height);
+            }
+        }
+    }
 
-        // 4. Отрисовка дороги и машины (ShapeRenderer)
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
+    private void drawBarrel(Rectangle b, int hp) {
+        shapes.setColor(Color.BROWN);
+        shapes.ellipse(b.x, b.y, b.width, 8, 16);
+        shapes.rect(b.x, b.y + 4, b.width, b.height - 8);
+        shapes.setColor(Color.GOLD);
+        shapes.ellipse(b.x, b.y + b.height - 8, b.width, 8, 16);
+        shapes.setColor(Color.LIGHT_GRAY);
+        shapes.rect(b.x, b.y + 7, b.width, 3);
+        if (hp == 2) shapes.rect(b.x, b.y + 18, b.width, 3);
+    }
 
-        // Асфальт (дорожное полотно)
-        shapeRenderer.setColor(0.15f, 0.17f, 0.22f, 1.0f);
-        shapeRenderer.rect(ROAD_LEFT, 0, ROAD_RIGHT - ROAD_LEFT, Gdx.graphics.getHeight());
+    private void drawPanel() {
+        shapes.setColor(Color.DARK_GRAY);
+        shapes.rect(0, GameRun.HEIGHT - 44, GameRun.WIDTH, 44);
+        shapes.setColor(Color.BLACK);
+        shapes.rect(40, 773, 65, 10);
+        shapes.setColor(Color.GREEN);
+        shapes.rect(40, 773, 65f * run.getHp() / GameRun.MAX_HP, 10);
+        if (run.getHp() == 0) {
+            shapes.setColor(0.06f, 0.08f, 0.12f, 1);
+            shapes.rect(55, 309, 370, 172);
+        }
+    }
 
-        // Левая граница дороги
-        shapeRenderer.setColor(Color.DARK_GRAY);
-        shapeRenderer.rect(ROAD_LEFT - 6f, 0, 6f, Gdx.graphics.getHeight());
-
-        // Правая граница дороги
-        shapeRenderer.rect(ROAD_RIGHT, 0, 6f, Gdx.graphics.getHeight());
-
-        // Разделительная полоса
-        shapeRenderer.setColor(0.35f, 0.38f, 0.45f, 1.0f);
-        float roadCenterX = (ROAD_LEFT + ROAD_RIGHT) / 2f - 2f;
-        shapeRenderer.rect(roadCenterX, 0, 4f, Gdx.graphics.getHeight());
-
-        // Квадрат игрока (яркий неоновый цвет)
-        shapeRenderer.setColor(0.0f, 0.0f, 0.0f, 0.0f);
-        shapeRenderer.rect(squareX, squareY, SQUARE_SIZE, SQUARE_SIZE);
-
-        // HP bar
-        shapeRenderer.setColor(0.25f, 0.1f, 0.1f, 1.0f);
-        shapeRenderer.rect(HP_BAR_X, HP_BAR_Y, HP_BAR_WIDTH, HP_BAR_HEIGHT);
-
-        shapeRenderer.setColor(0.2f, 0.75f, 0.3f, 1.0f);
-        shapeRenderer.rect(HP_BAR_X, HP_BAR_Y, HP_BAR_WIDTH, HP_BAR_HEIGHT);
-
-        // Skills
-        shapeRenderer.setColor(0.12f, 0.14f, 0.2f, 1.0f);
-        shapeRenderer.circle(SKILL1_CENTER_X, SKILL_CENTER_Y, SKILL_RADIUS);
-        shapeRenderer.circle(SKILL2_CENTER_X, SKILL_CENTER_Y, SKILL_RADIUS);
-
-        shapeRenderer.end();
-
-        // Контуры
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-
-        shapeRenderer.setColor(Color.WHITE);
-        shapeRenderer.rect(squareX, squareY, SQUARE_SIZE, SQUARE_SIZE);
-
-        shapeRenderer.setColor(Color.LIGHT_GRAY);
-        shapeRenderer.rect(HP_BAR_X, HP_BAR_Y, HP_BAR_WIDTH, HP_BAR_HEIGHT);
-
-        shapeRenderer.setColor(Color.CYAN);
-        shapeRenderer.circle(SKILL1_CENTER_X, SKILL_CENTER_Y, SKILL_RADIUS);
-
-        shapeRenderer.setColor(Color.ORANGE);
-        shapeRenderer.circle(SKILL2_CENTER_X, SKILL_CENTER_Y, SKILL_RADIUS);
-
-        shapeRenderer.end();
-
-        // 5. Информационная подсказка вверху экрана
+    private void drawText() {
         batch.begin();
-
-        font.setColor(Color.GRAY);
-        font.getData().setScale(0.85f);
-        String hintText = "[ESC] Menu | [A]/[D] Move";
-        layout.setText(font, hintText);
-        font.draw(batch, hintText, (480f - layout.width) / 2f, 790f);
-
-
-        font.setColor(Color.YELLOW);
-        font.getData().setScale(1.1f);
-        String scoreText = "000000";
-        layout.setText(font, scoreText);
-        font.draw(batch, scoreText, 460f - layout.width, 765f);
-
-
-
+        font.getData().setScale(1);
+        font.setColor(Color.WHITE);
+        font.draw(batch, "HP", 12, 786);
+        Enemy boss = run.getBoss();
+        String target = boss == null ? "Boss at " + run.getNextBossScore() : "Van HP: " + boss.getHp();
+        font.draw(batch, target, 130, 786);
+        font.draw(batch, "Score: " + run.getScore(), 320, 786);
+        if (run.getHp() == 0) {
+            font.getData().setScale(1.6f);
+            centerText("GAME OVER", 453);
+            font.getData().setScale(1);
+            centerText("Score: " + run.getScore() + "    Best: " + bestScore, 404);
+            centerText("[ENTER] Retry     [ESC] Menu", 354);
+        }
         batch.end();
-
-
     }
 
-    @Override
-    public void resize(int width, int height) {
-    }
-
-    @Override
-    public void pause() {
-    }
-
-    @Override
-    public void resume() {
-    }
-
-    @Override
-    public void hide() {
-    }
-
-    @Override
-    public void dispose() {
+    private void centerText(String text, float y) {
+        game.getGlyphLayout().setText(font, text);
+        font.draw(batch, text, (GameRun.WIDTH - game.getGlyphLayout().width) / 2, y);
     }
 }

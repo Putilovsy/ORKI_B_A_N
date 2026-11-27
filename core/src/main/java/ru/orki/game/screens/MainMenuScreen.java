@@ -8,6 +8,8 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.Vector2;
+import ru.orki.game.systems.GameRun;
 import com.badlogic.gdx.utils.ScreenUtils;
 import ru.orki.game.MainGame;
 
@@ -24,6 +26,7 @@ public class MainMenuScreen implements Screen {
     private final SpriteBatch batch;
     private final BitmapFont font;
     private final GlyphLayout layout;
+    private final Vector2 mouse = new Vector2();
 
     // Параметры геометрии кнопок
     private static final float BTN_WIDTH = 220f;
@@ -47,9 +50,10 @@ public class MainMenuScreen implements Screen {
 
     @Override
     public void render(float delta) {
-        // Координаты курсора мыши (в системе координат LibGDX: Y снизу вверх)
-        float mouseX = Gdx.input.getX();
-        float mouseY = Gdx.graphics.getHeight() - Gdx.input.getY();
+        // Переводим координаты окна в игровое поле 480 × 800.
+        game.getViewport().unproject(mouse.set(Gdx.input.getX(), Gdx.input.getY()));
+        float mouseX = mouse.x;
+        float mouseY = mouse.y;
 
         boolean playHovered = mouseX >= btnX && mouseX <= btnX + BTN_WIDTH &&
                               mouseY >= playBtnY && mouseY <= playBtnY + BTN_HEIGHT;
@@ -81,11 +85,11 @@ public class MainMenuScreen implements Screen {
         float roadRight = 420f;
         shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
         shapeRenderer.setColor(0.12f, 0.13f, 0.17f, 1.0f);
-        shapeRenderer.rect(roadLeft, 0, roadRight - roadLeft, Gdx.graphics.getHeight());
+        shapeRenderer.rect(roadLeft, 0, roadRight - roadLeft, GameRun.HEIGHT);
 
         shapeRenderer.setColor(0.22f, 0.25f, 0.32f, 1.0f);
-        shapeRenderer.rect(roadLeft - 4f, 0, 4f, Gdx.graphics.getHeight());
-        shapeRenderer.rect(roadRight, 0, 4f, Gdx.graphics.getHeight());
+        shapeRenderer.rect(roadLeft - 4f, 0, 4f, GameRun.HEIGHT);
+        shapeRenderer.rect(roadRight, 0, 4f, GameRun.HEIGHT);
 
         // 3. Заливка кнопок
         // Кнопка PLAY (с подсветкой при наведении)
@@ -157,6 +161,9 @@ public class MainMenuScreen implements Screen {
         font.getData().setScale(0.9f);
         layout.setText(font, "Click mouse or press [ENTER] / [ESC]");
         font.draw(batch, "Click mouse or press [ENTER] / [ESC]", (480f - layout.width) / 2f, 240f);
+        String controls = "A / D: move     SPACE: fire";
+        layout.setText(font, controls);
+        font.draw(batch, controls, (480f - layout.width) / 2f, 210f);
 
         batch.end();
     }
