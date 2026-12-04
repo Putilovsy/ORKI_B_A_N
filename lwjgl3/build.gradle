@@ -1,25 +1,45 @@
+// Подключаем плагин application, который добавляет запуск Java-приложения и подготовку дистрибутива.
 apply plugin: 'application'
 
+// Указываем версии языка и байткода для настольного модуля.
 java {
+    // Просим компилятор понимать исходники уровня Java 17.
     sourceCompatibility = JavaVersion.VERSION_17
+    // Указываем формат байткода Java 17.
     targetCompatibility = JavaVersion.VERSION_17
+// Закрываем настройки совместимости.
 }
 
+// Настраиваем каждую задачу компиляции Java настольного модуля.
 tasks.withType(JavaCompile).configureEach {
+    // Задаём UTF-8 при чтении исходников, включая русские комментарии.
     options.encoding = 'UTF-8'
+// Закрываем настройки задач компиляции.
 }
 
+// Задаём полное имя класса запуска через старое свойство плагина application.
 mainClassName = 'ru.orki.game.lwjgl3.DesktopLauncher'
+// Указываем тот же класс через свойство mainClass расширения application. Его метод main запускает игру.
 application.mainClass = 'ru.orki.game.lwjgl3.DesktopLauncher'
 
+// Перечисляем зависимости настольного модуля.
 dependencies {
+    // Подключаем модуль core, в котором находятся экраны, сущности и правила игры.
     implementation project(':core')
+    // Подключаем реализацию libGDX для настольной среды LWJGL3.
     implementation "com.badlogicgames.gdx:gdx-backend-lwjgl3:$gdxVersion"
+    // Добавляем нативные библиотеки libGDX для настольных ОС через классификатор natives-desktop.
     implementation "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-desktop"
+    // Добавляем нативные библиотеки Box2D для настольных ОС.
     implementation "com.badlogicgames.gdx:gdx-box2d-platform:$gdxVersion:natives-desktop"
+// Закрываем перечень зависимостей lwjgl3.
 }
 
+// Настраиваем задачу Gradle run, которая запускает DesktopLauncher.
 run {
+    // В процессе игры относительные пути отсчитываются от общего каталога assets на уровень выше модуля.
     workingDir = project.file('../assets')
+    // Gradle игнорирует ненулевой код завершения запущенного процесса при определении результата задачи run.
     ignoreExitValue = true
+// Закрываем параметры запуска.
 }

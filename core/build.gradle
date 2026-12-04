@@ -1,15 +1,27 @@
+// Подключаем java-library. Он предоставляет компиляцию Java и конфигурацию api для зависимостей, видимых использующим библиотеку модулям.
 apply plugin: 'java-library'
 
+// Настраиваем уровни совместимости исходников и результата компиляции.
 java {
+    // Разрешаем синтаксис и языковые возможности Java 17.
     sourceCompatibility = JavaVersion.VERSION_17
+    // Просим компилятор создавать байткод формата Java 17.
     targetCompatibility = JavaVersion.VERSION_17
+// Закрываем блок параметров Java.
 }
 
+// Применяем настройку к каждой задаче компиляции Java в этом модуле.
 tasks.withType(JavaCompile).configureEach {
+    // Компилятор читает исходники как UTF-8. Это важно для букв кириллицы в исходном тексте.
     options.encoding = 'UTF-8'
+// Закрываем обработчик настройки задач компиляции.
 }
 
+// Перечисляем библиотеки, необходимые общему модулю игры.
 dependencies {
+    // Подключаем базовую libGDX как часть API модуля. Версия берётся из корневого build.gradle.
     api "com.badlogicgames.gdx:gdx:$gdxVersion"
+    // Подключаем Java-интерфейс Box2D как зависимость API модуля.
     api "com.badlogicgames.gdx:gdx-box2d:$gdxVersion"
+// Закрываем список зависимостей core.
 }
