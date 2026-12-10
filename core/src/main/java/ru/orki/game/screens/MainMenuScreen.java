@@ -80,21 +80,23 @@ public class MainMenuScreen implements Screen {
         // 1. Очистка экрана (темный фон ночного Готэма)
         ScreenUtils.clear(0.08f, 0.09f, 0.12f, 1.0f);
 
-        // 2. Фоновая дорога для сохранения атмосферы
-        float roadLeft = 60f;
-        float roadRight = 420f;
+        batch.begin();
+        batch.setColor(0.55f, 0.62f, 0.8f, 1);
+        int tileHeight = game.getAssets().road.getHeight();
+        for (int y = 0; y < GameRun.HEIGHT; y += tileHeight) {
+            batch.draw(game.getAssets().road, 0, y, GameRun.WIDTH, tileHeight);
+        }
+        batch.setColor(Color.WHITE);
+        batch.end();
         shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        shapeRenderer.setColor(0.12f, 0.13f, 0.17f, 1.0f);
-        shapeRenderer.rect(roadLeft, 0, roadRight - roadLeft, GameRun.HEIGHT);
-
-        shapeRenderer.setColor(0.22f, 0.25f, 0.32f, 1.0f);
-        shapeRenderer.rect(roadLeft - 4f, 0, 4f, GameRun.HEIGHT);
-        shapeRenderer.rect(roadRight, 0, 4f, GameRun.HEIGHT);
+        shapeRenderer.setColor(0.06f, 0.09f, 0.16f, 1);
+        shapeRenderer.rect(66, 595, 348, 87);
+        shapeRenderer.rect(66, 188, 348, 78);
 
         // 3. Заливка кнопок
         // Кнопка PLAY (с подсветкой при наведении)
         if (playHovered) {
-            shapeRenderer.setColor(0.0f, 0.55f, 0.8f, 1.0f);
+            shapeRenderer.setColor(0.49f, 0.31f, 0.13f, 1.0f);
         } else {
             shapeRenderer.setColor(0.16f, 0.19f, 0.26f, 1.0f);
         }
@@ -124,7 +126,7 @@ public class MainMenuScreen implements Screen {
 
         // 4. Обводка кнопок
         shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-        shapeRenderer.setColor(playHovered ? Color.CYAN : Color.GRAY);
+        shapeRenderer.setColor(playHovered ? Color.GOLD : Color.GRAY);
         shapeRenderer.rect(btnX, playBtnY, BTN_WIDTH, BTN_HEIGHT);
 
         shapeRenderer.setColor(exitHovered ? Color.RED : Color.GRAY);
@@ -135,7 +137,7 @@ public class MainMenuScreen implements Screen {
         batch.begin();
 
         // Заголовок игры
-        font.setColor(Color.CYAN);
+        font.setColor(Color.GOLD);
         font.getData().setScale(1.5f);
         layout.setText(font, "GOTHAM: AFTER DARK");
         font.draw(batch, "GOTHAM: AFTER DARK", (480f - layout.width) / 2f, 660f);
@@ -161,7 +163,7 @@ public class MainMenuScreen implements Screen {
         font.getData().setScale(0.9f);
         layout.setText(font, "Click mouse or press [ENTER] / [ESC]");
         font.draw(batch, "Click mouse or press [ENTER] / [ESC]", (480f - layout.width) / 2f, 240f);
-        String controls = "A / D: move     SPACE: fire";
+        String controls = "A/D  MOVE   SPACE  FIRE   Q  EMP   E  RAM";
         layout.setText(font, controls);
         font.draw(batch, controls, (480f - layout.width) / 2f, 210f);
 

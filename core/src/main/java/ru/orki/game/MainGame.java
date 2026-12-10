@@ -21,6 +21,7 @@ public class MainGame extends Game {
     private BitmapFont font;
     private GlyphLayout glyphLayout;
     private FitViewport viewport;
+    private BetaAssets assets;
 
     @Override
     public void create() {
@@ -29,6 +30,7 @@ public class MainGame extends Game {
         batch = new SpriteBatch();
         font = new BitmapFont(); // Встроенный шрифт LibGDX Arial
         glyphLayout = new GlyphLayout();
+        assets = new BetaAssets();
 
         // Запуск с экрана главного меню
         setScreen(new MainMenuScreen(this));
@@ -54,6 +56,10 @@ public class MainGame extends Game {
         return viewport;
     }
 
+    public BetaAssets getAssets() {
+        return assets;
+    }
+
     @Override
     public void resize(int width, int height) {
         viewport.update(width, height, true);
@@ -65,6 +71,7 @@ public class MainGame extends Game {
     @Override
     public void dispose() {
         super.dispose();
+        assets.dispose();
         if (shapeRenderer != null) {
             shapeRenderer.dispose();
         }

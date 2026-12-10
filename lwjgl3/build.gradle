@@ -21,5 +21,4 @@ dependencies {
 
 run {
     workingDir = project.file('../assets')
-    ignoreExitValue = true
 }
