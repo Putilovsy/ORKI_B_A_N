@@ -6,12 +6,12 @@ import com.badlogic.gdx.Preferences;
 import com.badlogic.gdx.ScreenAdapter;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Circle;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
 import ru.orki.game.BetaAssets;
 import ru.orki.game.MainGame;
@@ -25,10 +25,16 @@ public class GameScreen extends ScreenAdapter {
     private final GameRun run = new GameRun();
     private final ShapeRenderer shapes;
     private final SpriteBatch batch;
-    private final BitmapFont font;
+    private final RunHud hud;
     private final Preferences records;
     private final BetaAssets assets;
+    private final MenuSkin skin;
+    private final RamEffects ramEffects = new RamEffects();
+    private final Rectangle primaryButton = new Rectangle(60, 321, 174, 48);
+    private final Rectangle menuButton = new Rectangle(246, 321, 174, 48);
+    private final Vector2 pointer = new Vector2();
     private int bestScore;
+    private boolean newRecord;
     private boolean paused;
     private float animationTime;
 
@@ -36,8 +42,9 @@ public class GameScreen extends ScreenAdapter {
         this.game = game;
         shapes = game.getShapeRenderer();
         batch = game.getBatch();
-        font = game.getFont();
         assets = game.getAssets();
+        skin = new MenuSkin(game);
+        hud = new RunHud(game, skin);
         records = Gdx.app.getPreferences("gotham-after-dark");
         bestScore = records.getInteger("bestScore", 0);
     }
@@ -46,27 +53,45 @@ public class GameScreen extends ScreenAdapter {
     @Override
     public void render(float delta) {
         boolean escape = Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE);
-        if ((run.getHp() == 0 && escape) || (paused && Gdx.input.isKeyJustPressed(Input.Keys.M))) {
+        boolean defeated = run.getHp() == 0;
+        boolean menuClick = false;
+        if (paused || defeated) {
+            // Координаты мыши переводим в ту же систему, в которой рисуем кнопки.
+            game.getViewport().unproject(pointer.set(Gdx.input.getX(), Gdx.input.getY()));
+            menuClick = Gdx.input.isButtonJustPressed(Input.Buttons.LEFT);
+        }
+        if ((defeated && escape) || (paused && Gdx.input.isKeyJustPressed(Input.Keys.M))
+                || (menuClick && menuButton.contains(pointer))) {
             game.setScreen(new MainMenuScreen(game));
             return;
         }
-        if (run.getHp() == 0 && Gdx.input.isKeyJustPressed(Input.Keys.ENTER)) {
+        boolean primaryClicked = menuClick && primaryButton.contains(pointer);
+        if (defeated && (Gdx.input.isKeyJustPressed(Input.Keys.ENTER) || primaryClicked)) {
             game.setScreen(new GameScreen(game));
             return;
         }
-        if (escape) paused = !paused;
+        if (escape || primaryClicked) {
+            paused = !paused;
+            if (paused) game.getViewport().unproject(pointer.set(Gdx.input.getX(), Gdx.input.getY()));
+        }
         if (!paused && run.getHp() > 0) {
             float step = Math.min(delta, 0.05f);
             int steer = 0;
             if (Gdx.input.isKeyPressed(Input.Keys.A)) steer--;
             if (Gdx.input.isKeyPressed(Input.Keys.D)) steer++;
+            boolean wasRamming = run.isRamming();
+            float oldX = run.player.x;
+            float oldY = run.player.y;
             run.update(step, steer, Gdx.input.isKeyPressed(Input.Keys.SPACE),
                     Gdx.input.isKeyJustPressed(Input.Keys.Q), Gdx.input.isKeyJustPressed(Input.Keys.E));
+            boolean ramming = run.isRamming();
+            ramEffects.update(step, ramming && !wasRamming, ramming, run.player, oldX, oldY);
             animationTime += step;
             for (GameRun.Cue cue : run.soundCues) assets.play(cue);
             run.soundCues.clear();
             if (run.getHp() == 0 && run.getScore() > bestScore) {
                 bestScore = run.getScore();
+                newRecord = true;
                 records.putInteger("bestScore", bestScore).flush();
             }
         }
@@ -82,7 +107,7 @@ public class GameScreen extends ScreenAdapter {
         if (run.getHp() > 0) paused = true;
     }
 
-    // Смещает плитку дороги и переключает кадры спрайтов.
+    // Смещает плитку дороги и рисует анимированные объекты заезда.
     private void drawRoadAndTraffic() {
         int frame = (int) (animationTime * 10) % 2;
         batch.begin();
@@ -94,10 +119,10 @@ public class GameScreen extends ScreenAdapter {
         drawHeadlights();
         batch.begin();
         Circle pit = run.getPothole();
-        if (pit != null) batch.draw(assets.pit[frame], pit.x - pit.radius, pit.y - pit.radius, pit.radius * 2, pit.radius * 2);
+        if (pit != null) assets.drawPothole(batch, pit);
         for (Enemy enemy : run.enemies) {
             if (enemy.isDisabled()) batch.setColor(0.48f, 0.78f, 1, 1);
-            assets.drawEnemy(batch, enemy, enemy.isDisabled() ? 0 : frame);
+            assets.drawEnemy(batch, enemy, animationTime);
             batch.setColor(Color.WHITE);
         }
         for (Bullet bullet : run.bullets) {
@@ -105,7 +130,7 @@ public class GameScreen extends ScreenAdapter {
         }
         if (run.isFrozen()) batch.setColor(0.6f, 0.85f, 1, 1);
         else if (run.getDamageTimer() > 0 && frame == 0) batch.setColor(1, 0.46f, 0.55f, 0.62f);
-        assets.draw(batch, assets.player[frame], run.player);
+        assets.drawPlayer(batch, run.player, animationTime);
         batch.setColor(Color.WHITE);
         batch.end();
     }
@@ -151,34 +176,35 @@ public class GameScreen extends ScreenAdapter {
             shapes.rect(left, b.y, 2, b.height);
             shapes.rect(right - 2, b.y, 2, b.height);
         }
-        Rectangle p = run.player;
-        if (run.isRamming()) {
-            shapes.setColor(0.34f, 0.74f, 1, 0.33f);
-            shapes.ellipse(p.x - 10, p.y - 12, p.width + 20, p.height + 24);
-        }
+        ramEffects.draw(shapes, run.player, run.isRamming());
         if (run.getEmpWave() > 0) drawEmpWave();
-        shapes.setColor(0.045f, 0.07f, 0.13f, 0.96f);
-        shapes.rect(0, 743, GameRun.WIDTH, 57);
-        shapes.rect(0, 0, GameRun.WIDTH, 53);
-        shapes.setColor(0.18f, 0.26f, 0.37f, 1);
-        shapes.rect(20, 757, 99, 5);
-        shapes.rect(148, 757, 166, 5);
-        shapes.setColor(0.27f, 0.90f, 0.74f, 1);
-        shapes.rect(20, 757, 99f * run.getHp() / GameRun.MAX_HP, 5);
-        if (boss != null) {
-            shapes.setColor(0.99f, 0.38f, 0.54f, 1);
-            shapes.rect(148, 757, 166f * boss.getHp() / boss.type.maxHp, 5);
-        }
-        drawCooldown(20, run.getEmpCooldown(), GameRun.EMP_COOLDOWN);
-        drawCooldown(132, run.getRamCooldown(), GameRun.RAM_COOLDOWN);
+        hud.drawPanels(run);
         if (paused || run.getHp() == 0) {
-            shapes.setColor(0.02f, 0.03f, 0.07f, 0.76f);
-            shapes.rect(0, 53, GameRun.WIDTH, 690);
-            shapes.setColor(0.07f, 0.11f, 0.19f, 1);
-            shapes.rect(50, 306, 380, 169);
+            drawOverlay();
         }
         shapes.end();
         Gdx.gl.glDisable(GL20.GL_BLEND);
+    }
+
+    private void drawOverlay() {
+        Color accent = paused ? MenuSkin.GOLD : MenuSkin.DANGER;
+        shapes.setColor(0.016f, 0.028f, 0.05f, 0.73f);
+        shapes.rect(0, 53, GameRun.WIDTH, 690);
+        shapes.setColor(0, 0, 0, 0.46f);
+        shapes.rect(44, 293, 398, 252);
+        shapes.setColor(MenuSkin.PANEL);
+        shapes.rect(41, 301, 398, 252);
+        shapes.setColor(MenuSkin.INK);
+        shapes.rect(42, 302, 396, 250);
+        shapes.setColor(accent);
+        shapes.rect(41, 550, 398, 3);
+        shapes.setColor(accent.r, accent.g, accent.b, 0.07f);
+        shapes.rect(42, 483, 396, 67);
+        shapes.setColor(MenuSkin.PANEL);
+        shapes.rect(60, 388, 174, 79);
+        shapes.rect(246, 388, 174, 79);
+        skin.drawButton(primaryButton, primaryButton.contains(pointer), true);
+        skin.drawButton(menuButton, menuButton.contains(pointer), false);
     }
 
     private void drawRamWarning(Rectangle lane) {
@@ -221,56 +247,27 @@ public class GameScreen extends ScreenAdapter {
         }
     }
 
-    private void drawCooldown(float x, float remaining, float duration) {
-        shapes.setColor(0.18f, 0.26f, 0.37f, 1);
-        shapes.rect(x, 12, 88, 4);
-        shapes.setColor(0.32f, 0.75f, 0.98f, 1);
-        shapes.rect(x, 12, 88 * (1 - remaining / duration), 4);
-    }
-
     private void drawText() {
+        skin.updatePixelGrid();
         batch.begin();
-        font.getData().setScale(1);
-        font.setColor(Color.WHITE);
-        font.draw(batch, "ARMOR", 20, 782);
-        if (run.getHealedHp() > 0) {
-            font.setColor(0.4f, 1, 0.65f, 1);
-            font.draw(batch, "+" + run.getHealedHp(), 88, 782);
-            font.setColor(Color.WHITE);
-        }
-        Enemy boss = run.getBoss();
-        String target = boss == null ? "NEXT BOSS  " + run.getNextBossScore() : switch (boss.type) {
-            case BOSS_VAN -> "JOKER VAN";
-            case BOSS_ARMORED -> "BANE APC";
-            case BOSS_ROLLER -> "FREEZE ROLLER";
-            default -> throw new IllegalStateException("Unsupported boss");
-        };
-        font.draw(batch, target, 148, 782);
-        if (boss != null && boss.isWarningOfRam()) {
-            font.setColor(1f, 0.44f, 0.29f, 1);
-            centerText("RAM INCOMING", 716);
-            font.setColor(Color.WHITE);
-        }
-        font.draw(batch, "SCORE  " + run.getScore(), 325, 782);
-        font.draw(batch, "Q  EMP" + cooldownLabel(run.getEmpCooldown()), 20, 38);
-        font.draw(batch, "E  RAM" + cooldownLabel(run.getRamCooldown()), 132, 38);
-        font.draw(batch, run.isFrozen() ? "FROZEN" : "A/D  MOVE     SPACE  FIRE", 248, 38);
-        if (paused || run.getHp() == 0) {
-            font.getData().setScale(1.7f);
-            centerText(paused ? "PAUSED" : "GAME OVER", 435);
-            font.getData().setScale(1);
-            if (!paused) centerText("Score " + run.getScore() + "     Best " + bestScore, 387);
-            centerText(paused ? "[ESC] Resume       [M] Menu" : "[ENTER] Retry       [ESC] Menu", 342);
-        }
+        hud.drawText(run);
+        if (paused || run.getHp() == 0) drawOverlayText();
         batch.end();
     }
 
-    private String cooldownLabel(float remaining) {
-        return remaining == 0 ? "" : " " + (int) Math.ceil(remaining);
-    }
-
-    private void centerText(String text, float y) {
-        game.getGlyphLayout().setText(font, text);
-        font.draw(batch, text, (GameRun.WIDTH - game.getGlyphLayout().width) / 2, y);
+    private void drawOverlayText() {
+        skin.label(paused ? "RUN PAUSED" : "GAME OVER", 60, 531, 53, MenuSkin.PAPER);
+        skin.label(paused ? "CURRENT SCORE" : "FINAL SCORE", 74, 453, 17, MenuSkin.MUTED);
+        skin.label(Integer.toString(run.getScore()), 74, 427, 34, MenuSkin.PAPER);
+        if (paused) {
+            skin.label("ARMOR", 260, 453, 17, MenuSkin.MUTED);
+            skin.label(run.getHp() + " / " + GameRun.MAX_HP, 260, 427, 34, MenuSkin.PAPER);
+        } else {
+            skin.label(newRecord ? "NEW BEST SCORE" : "BEST SCORE", 260, 453, 17,
+                    newRecord ? MenuSkin.GOLD : MenuSkin.MUTED);
+            skin.label(Integer.toString(bestScore), 260, 427, 34, MenuSkin.PAPER);
+        }
+        skin.buttonText(primaryButton, paused ? "RESUME" : "RETRY", paused ? "ESC" : "ENTER", true);
+        skin.buttonText(menuButton, "MAIN MENU", paused ? "M" : "ESC", false);
     }
 }

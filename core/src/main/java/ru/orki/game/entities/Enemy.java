@@ -12,9 +12,9 @@ public class Enemy {
 
     public enum Type {
         MOTORCYCLE(26, 52, 1, 25),
-        PICKUP(36, 52, 3, 60),
-        ARMORED_VAN(42, 63, 6, 105),
-        SMUGGLER(49, 77, 10, 145),
+        PICKUP(38, 60, 3, 60),
+        ARMORED_VAN(46, 70, 6, 105),
+        SMUGGLER(58, 84, 10, 145),
         BOSS_VAN(68, 86, 50, 200),
         BOSS_ARMORED(78, 90, 80, 320),
         BOSS_ROLLER(85, 92, 60, 260);
@@ -85,11 +85,11 @@ public class Enemy {
         return hp == 0;
     }
 
-    public void update(float delta, float strength, Rectangle player, Array<Bullet> bullets,
-                       float roadLeft, float roadRight, float screenHeight) {
+    // Возвращает готовность действовать в этом кадре после проверки ЭМИ.
+    public boolean updateMovement(float delta, float strength, Rectangle player, float roadLeft, float roadRight) {
         if (empStun > 0) {
             empStun -= delta;
-            return;
+            return false;
         }
         age += delta;
         switch (type) {
@@ -141,17 +141,25 @@ public class Enemy {
                 }
             }
         }
+        return true;
+    }
+
+    // Выстрелы создаются после проверки попаданий и столкновений.
+    public void updateAttacks(float delta, float strength, Rectangle player, Array<Bullet> bullets,
+                              float roadLeft, float roadRight, float screenHeight) {
         boolean onRoad = bounds.y + bounds.height <= screenHeight && bounds.y > 0;
         if (!type.isBoss() || onRoad) shotTimer -= delta;
         if (onRoad) {
             if (type == Type.BOSS_VAN) {
                 barrelTimer -= delta;
                 if (barrelTimer <= 0) {
-                    bullets.add(new Bullet(Bullet.Type.BARREL, bounds.x + bounds.width / 2, bounds.y, 22, 34, 0, -265));
+                    bullets.add(new Bullet(Bullet.Type.BARREL, bounds.x + bounds.width / 2, bounds.y, 25, 38, 0, -265));
                     barrelTimer += 2.2f;
                 }
             }
-            if (shotTimer <= 0 && !isWarningOfRam() && !isCastingIceBeam()) {
+            // Бэйн стреляет только на патруле. Подготовка, рывок и возврат занимают всю машину.
+            boolean baneBusyRamming = type == Type.BOSS_ARMORED && chargePhase >= BANE_PATROL;
+            if (shotTimer <= 0 && !baneBusyRamming && !isCastingIceBeam()) {
                 fire(player, bullets, strength, roadLeft, roadRight);
             }
         }
@@ -189,7 +197,7 @@ public class Enemy {
                 shotTimer = 1.35f / strength;
             }
             case BOSS_VAN -> {
-                bullets.add(new Bullet(Bullet.Type.ROCKET, x, y, 13, 26, 0, -235));
+                bullets.add(new Bullet(Bullet.Type.ROCKET, x, y, 10, 20, 0, -235));
                 shotTimer = 1.35f;
             }
             case ARMORED_VAN -> shotTimer = 1;

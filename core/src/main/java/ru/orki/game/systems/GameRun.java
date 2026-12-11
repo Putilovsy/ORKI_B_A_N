@@ -14,9 +14,10 @@ public class GameRun {
     public enum Cue { SHOT, HIT, DESTROY, EMP, RAM, BOSS, DEFEAT }
 
     private static final Type[] BOSSES = {Type.BOSS_VAN, Type.BOSS_ARMORED, Type.BOSS_ROLLER};
+    private static final int FREEZE_TRUCK_LIMIT = 2;
     public static final float EMP_COOLDOWN = 14f, RAM_COOLDOWN = 9f;
-    private static final float RAM_OUTBOUND = 0.43f, RAM_RETURN = 0.8f;
-    private static final float RAM_DURATION = RAM_OUTBOUND + RAM_RETURN;
+    private static final float RAM_LEG_DURATION = 0.65f;
+    private static final float RAM_DURATION = 2 * RAM_LEG_DURATION;
     public static final float EMP_WAVE_DURATION = 0.65f;
     private static final float PLAYER_START_Y = 80;
     public static final int WIDTH = 480, HEIGHT = 800;
@@ -46,6 +47,8 @@ public class GameRun {
     private float damageTimer;
     private float spawnTimer = 0.5f;
     private Enemy boss;
+    private int freezeTrucksRemaining;
+    private float freezeTruckTimer;
     private int bossesDefeated;
     private int nextBossScore = BOSS_INTERVAL;
 
@@ -53,7 +56,7 @@ public class GameRun {
         update(delta, moveX, shooting, false, false);
     }
 
-    // Активирует способности, затем обновляет движение и попадания за кадр.
+    // Сначала обрабатывает попадания игрока, затем даёт выжившим врагам сделать ход.
     public void update(float delta, int moveX, boolean shooting, boolean empPressed, boolean ramPressed) {
         if (hp == 0) return;
         distance += ROAD_SPEED * delta;
@@ -62,27 +65,78 @@ public class GameRun {
         updateAbilities(delta, empPressed, ramPressed);
         updatePlayer(delta, moveX, shooting);
         updateSpawning(delta);
-        // После каждого фургона рядовые враги ускоряются на 20% от начальной скорости.
+        updateBullets(delta);
+        if (hp == 0) return;
+        updateEnemies(delta);
+        if (hp > 0) updatePothole(delta);
+    }
+
+    private void updateEnemies(float delta) {
+        // После каждого босса рядовые враги ускоряются на 20% от начальной скорости.
         float strength = 1f + 0.2f * bossesDefeated;
         for (int i = enemies.size - 1; i >= 0; i--) {
             Enemy enemy = enemies.get(i);
-            enemy.update(delta, strength, player, bullets, ROAD_LEFT, ROAD_RIGHT, HEIGHT);
-            if (enemy.bounds.y + enemy.bounds.height < 0) enemies.removeIndex(i);
-        }
-        updateBullets(delta);
-        for (int i = enemies.size - 1; i >= 0; i--) {
-            Enemy enemy = enemies.get(i);
-            if (!player.overlaps(enemy.bounds)) continue;
-            if (isRamming()) {
-                if (!ramHits.contains(enemy, true)) {
-                    ramHits.add(enemy);
-                    if (enemy.takeDamage(12)) destroyEnemy(i);
-                }
-            } else {
-                damagePlayer();
+            if (isRamming() && resolvePlayerContact(i, enemy)) continue;
+            float previousX = enemy.bounds.x;
+            float previousY = enemy.bounds.y;
+            boolean canAttack = enemy.updateMovement(delta, strength, player, ROAD_LEFT, ROAD_RIGHT);
+            if (canAttack) keepClearOfTraffic(enemy, previousX, previousY, delta);
+            if (enemy.bounds.y + enemy.bounds.height < 0) {
+                enemies.removeIndex(i);
+                continue;
             }
+            if (resolvePlayerContact(i, enemy)) continue;
+            if (hp == 0) return;
+            if (canAttack) enemy.updateAttacks(delta, strength, player, bullets, ROAD_LEFT, ROAD_RIGHT, HEIGHT);
         }
-        updatePothole(delta);
+    }
+
+    // Проверяем весь путь по каждой оси, чтобы машины тормозили у соседей и могли разъехаться.
+    private void keepClearOfTraffic(Enemy enemy, float previousX, float previousY, float delta) {
+        Rectangle bounds = enemy.bounds;
+        // Ограничиваем догоняющее движение после того, как освободилась траектория.
+        float targetX = previousX + MathUtils.clamp(bounds.x - previousX, -190 * delta, 190 * delta);
+        float maxLongitudinalStep = (enemy.type == Type.BOSS_ARMORED ? 950 : 360) * delta;
+        float targetY = previousY + MathUtils.clamp(bounds.y - previousY, -maxLongitudinalStep, maxLongitudinalStep);
+        for (Enemy other : enemies) {
+            if (other == enemy) continue;
+            Rectangle neighbor = other.bounds;
+            if (previousY >= neighbor.y + neighbor.height || previousY + bounds.height <= neighbor.y) continue;
+            targetX = limitTravel(previousX, targetX, bounds.width, neighbor.x, neighbor.width);
+        }
+        bounds.x = targetX;
+
+        for (Enemy other : enemies) {
+            if (other == enemy) continue;
+            Rectangle neighbor = other.bounds;
+            if (bounds.x >= neighbor.x + neighbor.width || bounds.x + bounds.width <= neighbor.x) continue;
+            targetY = limitTravel(previousY, targetY, bounds.height, neighbor.y, neighbor.height);
+        }
+        bounds.y = targetY;
+    }
+
+    private float limitTravel(float previous, float target, float size, float neighbor, float neighborSize) {
+        if (target > previous && previous + size <= neighbor) {
+            return Math.min(target, Math.max(previous, neighbor - size - 2));
+        }
+        if (target < previous && previous >= neighbor + neighborSize) {
+            return Math.max(target, Math.min(previous, neighbor + neighborSize + 2));
+        }
+        return target;
+    }
+
+    // Возвращает true, если таран уничтожил врага и убрал его из списка.
+    private boolean resolvePlayerContact(int index, Enemy enemy) {
+        if (!player.overlaps(enemy.bounds)) return false;
+        if (!isRamming()) {
+            damagePlayer();
+            return false;
+        }
+        if (ramHits.contains(enemy, true)) return false;
+        ramHits.add(enemy);
+        if (!enemy.takeDamage(12)) return false;
+        destroyEnemy(index);
+        return true;
     }
 
     private void updatePlayer(float delta, int moveX, boolean shooting) {
@@ -122,9 +176,11 @@ public class GameRun {
             soundCues.add(Cue.RAM);
         }
         if (isRamming()) {
-            ramTime = Math.max(0, ramTime - delta);
-            float elapsed = RAM_DURATION - ramTime;
-            float reach = elapsed <= RAM_OUTBOUND ? elapsed / RAM_OUTBOUND : ramTime / RAM_RETURN;
+            ramTime -= delta;
+            if (ramTime <= MathUtils.FLOAT_ROUNDING_ERROR) ramTime = 0;
+            // Косинус даёт одинаковый разгон и торможение на обоих участках.
+            float progress = 1 - ramTime / RAM_DURATION;
+            float reach = (1 - MathUtils.cosDeg(360 * progress)) / 2;
             player.y = PLAYER_START_Y + 530 * reach;
         }
     }
@@ -148,11 +204,20 @@ public class GameRun {
     }
 
     private void updateSpawning(float delta) {
-        if (boss != null) return;
+        if (boss != null) {
+            if (boss.type == Type.BOSS_ROLLER) updateFreezeReinforcements(delta);
+            return;
+        }
         if (getScore() >= nextBossScore) {
             Type bossType = BOSSES[bossesDefeated % BOSSES.length];
-            boss = new Enemy(bossType, (WIDTH - bossType.width) / 2f, HEIGHT);
+            int spawnX = findOpenEntry(bossType, (WIDTH - bossType.width) / 2);
+            if (spawnX < 0) return;
+            boss = new Enemy(bossType, spawnX, HEIGHT);
             enemies.add(boss);
+            if (bossType == Type.BOSS_ROLLER) {
+                freezeTrucksRemaining = Math.max(0, FREEZE_TRUCK_LIMIT - countEnemies(Type.SMUGGLER));
+                freezeTruckTimer = 0.8f;
+            }
             soundCues.add(Cue.BOSS);
             return;
         }
@@ -163,12 +228,41 @@ public class GameRun {
         spawnTimer = MathUtils.random(1.1f, 1.9f);
         Type type = chooseRoadEnemy();
         int x = MathUtils.random(ROAD_LEFT, ROAD_RIGHT - type.width);
-        // Проверяем свободный въезд сверху. Дальше машины выбирают цели независимо.
+        if (isEntryClear(type, x)) enemies.add(new Enemy(type, x, HEIGHT));
+    }
+
+    // Учитываем и грузовики, которые уже были на трассе при появлении Фриза.
+    private void updateFreezeReinforcements(float delta) {
+        if (freezeTrucksRemaining == 0) return;
+        freezeTruckTimer -= delta;
+        if (freezeTruckTimer > 0 || enemies.size >= MAX_ENEMIES) return;
+        Type type = Type.SMUGGLER;
+        int preferredX = freezeTrucksRemaining == FREEZE_TRUCK_LIMIT ? ROAD_LEFT + 24 : ROAD_RIGHT - type.width - 24;
+        int spawnX = findOpenEntry(type, preferredX);
+        if (spawnX < 0) return;
+        enemies.add(new Enemy(type, spawnX, HEIGHT));
+        freezeTrucksRemaining--;
+        freezeTruckTimer = 1.8f;
+    }
+
+    // Выбираем свободный въезд как можно ближе к желаемой полосе.
+    private int findOpenEntry(Type type, int preferredX) {
+        int rightmost = ROAD_RIGHT - type.width;
+        for (int offset = 0; preferredX - offset >= ROAD_LEFT || preferredX + offset <= rightmost; offset++) {
+            if (preferredX - offset >= ROAD_LEFT && isEntryClear(type, preferredX - offset)) return preferredX - offset;
+            if (offset > 0 && preferredX + offset <= rightmost && isEntryClear(type, preferredX + offset)) {
+                return preferredX + offset;
+            }
+        }
+        return -1;
+    }
+
+    private boolean isEntryClear(Type type, int x) {
         for (Enemy enemy : enemies) {
             if (enemy.bounds.y + enemy.bounds.height > HEIGHT - 8
-                    && x < enemy.bounds.x + enemy.bounds.width + 8 && x + type.width + 8 > enemy.bounds.x) return;
+                    && x < enemy.bounds.x + enemy.bounds.width + 8 && x + type.width + 8 > enemy.bounds.x) return false;
         }
-        enemies.add(new Enemy(type, x, HEIGHT));
+        return true;
     }
 
     // Тяжёлые машины появляются после побед и занимают не больше одного места каждого типа.

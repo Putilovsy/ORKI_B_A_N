@@ -20,7 +20,10 @@ public final class BetaChecks {
         enemyStaysOnRoad();
         bossTelegraphs();
         freezeAndGameOver();
-        System.out.println("Beta checks passed: generation, caps, boss rotation, enemy attacks, EMP, ram, freeze, game over.");
+        lethalDamagePreemptsAttack();
+        ramIsSymmetric();
+        trafficStopsAndResumes();
+        System.out.println("Beta checks passed: generation, boss rotation, attacks, EMP, damage order, ram timing, freeze, traffic, game over.");
     }
 
     private static void bossRotation() {
@@ -40,8 +43,14 @@ public final class BetaChecks {
                 if (run.getPothole() != null) run.getPothole().x = GameRun.ROAD_LEFT + 24;
                 // Сохраняем естественную генерацию и периодически освобождаем одно место.
                 if (i % 200 == 199 && run.enemies.notEmpty()) run.enemies.pop();
+                if (expected == Enemy.Type.BOSS_ROLLER && run.getScore() >= run.getNextBossScore() - 1) {
+                    for (int j = run.enemies.size - 1; j >= 0; j--) {
+                        if (run.enemies.get(j).type == Enemy.Type.SMUGGLER) run.enemies.removeIndex(j);
+                    }
+                }
                 run.update(STEP, 0, false, false, false);
                 require(run.enemies.size <= GameRun.MAX_ENEMIES, "enemy cap");
+                requireSeparatedTraffic(run);
                 for (Enemy enemy : run.enemies) if (!enemy.type.isBoss()) regulars.add(enemy.type);
             }
             Enemy boss = run.getBoss();
@@ -49,6 +58,7 @@ public final class BetaChecks {
             require(regulars.equals(unlocked), "stage roster " + unlocked + " vs " + regulars);
             run.enemies.clear();
             run.enemies.add(boss);
+            if (expected == Enemy.Type.BOSS_ROLLER) freezeReinforcements(run);
             run.bullets.clear();
             run.player.y = 95;
             run.bullets.add(projectile(Bullet.Type.ENEMY_SHOT, run.player.x + 16, run.player.y + 24));
@@ -92,7 +102,7 @@ public final class BetaChecks {
             Enemy enemy = new Enemy(type, 200, 580);
             Array<Bullet> attacks = new Array<>();
             for (int i = 0; i < 220; i++) {
-                enemy.update(STEP, 1, player, attacks, 60, 420, 800);
+                stepEnemy(enemy, player, attacks);
                 for (Bullet attack : attacks) attack.move(STEP);
             }
             require(switch (type) {
@@ -112,7 +122,7 @@ public final class BetaChecks {
             Enemy enemy = new Enemy(type, 200, 800);
             Array<Bullet> attacks = new Array<>();
             int duration = type == Enemy.Type.MOTORCYCLE ? 60 : 8;
-            for (int i = 0; i < duration * 60; i++) enemy.update(STEP, 1, player, attacks, 60, 420, 800);
+            for (int i = 0; i < duration * 60; i++) stepEnemy(enemy, player, attacks);
             require(enemy.bounds.y >= 430 && enemy.bounds.y + enemy.bounds.height <= 800, "retention " + type);
             require(!hasAttack(attacks, Bullet.Type.BARREL), "no regular enemy barrels");
         }
@@ -123,17 +133,25 @@ public final class BetaChecks {
         Enemy bane = new Enemy(Enemy.Type.BOSS_ARMORED, 200, 610);
         Array<Bullet> attacks = new Array<>();
         int warnings = 0;
+        boolean firedAfterRam = false;
         float bottom = 610;
         for (int i = 0; i < 440; i++) {
             float previousX = bane.bounds.x;
-            bane.update(STEP, 1, player, attacks, 60, 420, 800);
+            int previousShots = attacks.size;
+            stepEnemy(bane, player, attacks);
             if (bane.isWarningOfRam()) {
                 warnings++;
                 require(bane.bounds.x == previousX && bane.bounds.y == 610, "stable warning lane");
             }
+            if (bane.isWarningOfRam() || bane.bounds.y < 610) {
+                require(attacks.size == previousShots, "Bane cannot fire while preparing, charging or returning");
+            } else if (bottom < 100 && attacks.size > previousShots) {
+                firedAfterRam = true;
+            }
             bottom = Math.min(bottom, bane.bounds.y);
         }
         require(warnings >= 71 && bottom < 100, "Bane warns for 1.2 s then charges");
+        require(firedAfterRam, "Bane resumes firing after the charge cycle");
 
         Enemy freeze = new Enemy(Enemy.Type.BOSS_ROLLER, 200, 610);
         attacks.clear();
@@ -142,7 +160,7 @@ public final class BetaChecks {
             float x = freeze.bounds.x;
             float y = freeze.bounds.y;
             boolean casting = freeze.isCastingIceBeam();
-            freeze.update(STEP, 1, player, attacks, 60, 420, 800);
+            stepEnemy(freeze, player, attacks);
             if (casting) {
                 stopped++;
                 require(freeze.bounds.x == x && freeze.bounds.y == y, "Freeze stands still during cast");
@@ -150,6 +168,35 @@ public final class BetaChecks {
             for (Bullet attack : attacks) attack.move(STEP);
         }
         require(stopped >= 82, "Freeze stops through warning and beam");
+    }
+
+    private static void freezeReinforcements(GameRun run) {
+        run.bullets.clear();
+        int maxTrucks = 0;
+        boolean beamAndSpikes = false;
+        for (int i = 0; i < 540; i++) {
+            run.update(STEP, 0, false);
+            requireSeparatedTraffic(run);
+            int trucks = 0;
+            for (Enemy enemy : run.enemies) {
+                if (enemy.type == Enemy.Type.SMUGGLER) trucks++;
+            }
+            require(trucks <= 2 && run.enemies.size <= GameRun.MAX_ENEMIES, "Freeze reinforcement caps");
+            maxTrucks = Math.max(maxTrucks, trucks);
+            if (hasAttack(run.bullets, Bullet.Type.SPIKES)) {
+                for (Bullet attack : run.bullets) {
+                    if (attack.type == Bullet.Type.ICE_BEAM && attack.getAge() >= 0.85f) beamAndSpikes = true;
+                }
+            }
+        }
+        require(maxTrucks == 2 && beamAndSpikes, "Freeze spawns two trucks and combines beam with spikes");
+        for (int i = run.enemies.size - 1; i >= 0; i--) {
+            if (run.enemies.get(i).type == Enemy.Type.SMUGGLER) run.enemies.removeIndex(i);
+        }
+        for (int i = 0; i < 240; i++) {
+            run.update(STEP, 0, false);
+            require(run.enemies.size == 1, "Freeze has no further reinforcement waves");
+        }
     }
 
     private static void freezeAndGameOver() {
@@ -179,6 +226,88 @@ public final class BetaChecks {
         require(run.getScore() == score && !run.isRamming(), "defeat freezes gameplay");
     }
 
+    private static void lethalDamagePreemptsAttack() {
+        GameRun control = new GameRun();
+        control.enemies.add(armMotorcycle(control));
+        control.update(0.05f, 0, false);
+        require(hasAttack(control.bullets, Bullet.Type.ENEMY_SHOT), "control enemy was ready to shoot");
+
+        GameRun hit = new GameRun();
+        Enemy shotTarget = armMotorcycle(hit);
+        hit.enemies.add(shotTarget);
+        float targetY = shotTarget.bounds.y;
+        hit.bullets.add(projectile(Bullet.Type.PLAYER_SHOT, shotTarget.bounds.x + 10, targetY + 10));
+        hit.update(0.05f, 0, false);
+        require(hit.enemies.isEmpty() && shotTarget.getHp() == 0, "lethal shot removes target");
+        require(shotTarget.bounds.y == targetY && hit.bullets.isEmpty(), "destroyed target neither moves nor shoots");
+
+        GameRun ram = new GameRun();
+        Enemy ramTarget = armMotorcycle(ram);
+        ramTarget.bounds.setPosition(ram.player.x, ram.player.y + 26);
+        ram.enemies.add(ramTarget);
+        ram.update(0.05f, 0, false, false, true);
+        require(ram.enemies.isEmpty() && ram.bullets.isEmpty(), "ram removes target before its shot");
+    }
+
+    private static Enemy armMotorcycle(GameRun run) {
+        Enemy enemy = new Enemy(Enemy.Type.MOTORCYCLE, 200, 500);
+        for (int i = 0; i < 35; i++) stepEnemy(enemy, run.player, run.bullets);
+        require(run.bullets.isEmpty(), "motorcycle has not fired yet");
+        return enemy;
+    }
+
+    private static void ramIsSymmetric() {
+        GameRun run = new GameRun();
+        float base = run.player.y;
+        float[] positions = new float[27];
+        positions[0] = base;
+        for (int i = 1; i < positions.length; i++) {
+            run.update(0.05f, 0, false, false, i == 1);
+            positions[i] = run.player.y;
+        }
+        require(Math.abs(positions[13] - base - 530) < 0.1f, "ram peaks at 0.65 s");
+        for (int i = 0; i < 13; i++) {
+            require(Math.abs(positions[i] - positions[26 - i]) < 0.5f, "symmetric ram movement");
+        }
+        require(run.player.y == base && !run.isRamming(), "ram ends at 1.3 s");
+    }
+
+    private static void stepEnemy(Enemy enemy, Rectangle player, Array<Bullet> attacks) {
+        if (enemy.updateMovement(STEP, 1, player, 60, 420)) {
+            enemy.updateAttacks(STEP, 1, player, attacks, 60, 420, 800);
+        }
+    }
+
+    private static void trafficStopsAndResumes() {
+        GameRun run = new GameRun();
+        run.player.y = -200;
+        Enemy blocker = new Enemy(Enemy.Type.SMUGGLER, 170, 645);
+        blocker.disableByEmp();
+        Enemy following = new Enemy(Enemy.Type.BOSS_ARMORED, 94, 745);
+        run.enemies.add(blocker);
+        run.enemies.add(following);
+        for (int i = 0; i < 30; i++) {
+            run.update(STEP, 0, false);
+            requireSeparatedTraffic(run);
+        }
+        float waitingY = following.bounds.y;
+        require(waitingY >= blocker.bounds.y + blocker.bounds.height, "vehicle stops behind traffic");
+        run.enemies.removeValue(blocker, true);
+        for (int i = 0; i < 45; i++) {
+            run.update(STEP, 0, false);
+            requireSeparatedTraffic(run);
+        }
+        require(following.bounds.y < waitingY - 30, "vehicle resumes after the path clears");
+    }
+
+    private static void requireSeparatedTraffic(GameRun run) {
+        for (int i = 0; i < run.enemies.size; i++) {
+            for (int j = i + 1; j < run.enemies.size; j++) {
+                require(!run.enemies.get(i).bounds.overlaps(run.enemies.get(j).bounds), "enemy traffic overlap");
+            }
+        }
+    }
+
     private static boolean hasAttack(Array<Bullet> attacks, Bullet.Type type) {
         for (Bullet attack : attacks) if (attack.type == type) return true;
         return false;
@@ -192,4 +321,3 @@ public final class BetaChecks {
         if (!passed) throw new AssertionError(scenario);
     }
 }
-
