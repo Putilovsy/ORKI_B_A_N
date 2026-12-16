@@ -3,6 +3,8 @@ package ru.orki.game;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Animation;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Circle;
@@ -21,6 +23,9 @@ public class BetaAssets implements Disposable {
     private final EnumMap<Bullet.Type, Texture> projectiles = new EnumMap<>(Bullet.Type.class);
     private final EnumMap<GameRun.Cue, Sound> sounds = new EnumMap<>(GameRun.Cue.class);
     private final Texture player = smoothTexture("player.png");
+    private final Texture turbineSheet = smoothTexture("turbine.png");
+    public final Animation<TextureRegion> turbine;
+    public final TextureRegion softSpot;
     private final Texture pit = smoothTexture("pit.png");
     private final Texture[] iceShard = frames("ice_shard");
     public final Texture[] roads = {road("road"), road("docks"), road("bridge")};
@@ -31,6 +36,11 @@ public class BetaAssets implements Disposable {
 
     // Загружает общие спрайты и звуки один раз на всё приложение.
     public BetaAssets() {
+        // Первые восемь ячеек — цикл пламени, последняя — мягкая маска для частиц.
+        TextureRegion[] row = TextureRegion.split(turbineSheet, 48, 80)[0];
+        turbine = new Animation<>(0.06f, java.util.Arrays.copyOf(row, 8));
+        turbine.setPlayMode(Animation.PlayMode.LOOP);
+        softSpot = row[8];
         for (Enemy.Type type : Enemy.Type.values()) enemies.put(type, smoothTexture(fileName(type) + ".png"));
         for (Bullet.Type type : Bullet.Type.values()) {
             if (type != Bullet.Type.ICE_BEAM && type != Bullet.Type.ICE_SHARD) {
@@ -82,8 +92,9 @@ public class BetaAssets implements Disposable {
         drawVehicle(batch, enemies.get(enemy.type), enemy.bounds, bounce);
     }
 
-    public void drawPlayer(SpriteBatch batch, Rectangle bounds, float animationTime) {
-        drawVehicle(batch, player, bounds, MathUtils.sin(animationTime * 15) * 0.55f);
+    public void drawPlayer(SpriteBatch batch, Rectangle bounds, float bounce, float angle) {
+        batch.draw(player, bounds.x, bounds.y + bounce, bounds.width / 2, bounds.height / 2,
+                bounds.width, bounds.height, 1, 1, angle, 0, 0, player.getWidth(), player.getHeight(), false, false);
     }
 
     private void drawVehicle(SpriteBatch batch, Texture sprite, Rectangle bounds, float bounce) {
@@ -133,6 +144,7 @@ public class BetaAssets implements Disposable {
         menuFont.dispose();
         menuFontDisplay.dispose();
         player.dispose();
+        turbineSheet.dispose();
         pit.dispose();
         disposeFrames(iceShard);
         for (Texture enemy : enemies.values()) enemy.dispose();

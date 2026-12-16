@@ -33,6 +33,7 @@ public class GameScreen extends ScreenAdapter {
     private final Preferences records;
     private final BetaAssets assets;
     private final MenuSkin skin;
+    private final PlayerEffects playerEffects = new PlayerEffects();
     private final RamEffects ramEffects = new RamEffects();
     private final Rectangle primaryButton = new Rectangle(60, 321, 174, 48);
     private final Rectangle menuButton = new Rectangle(246, 321, 174, 48);
@@ -89,6 +90,7 @@ public class GameScreen extends ScreenAdapter {
             run.update(step, steer, Gdx.input.isKeyPressed(Input.Keys.SPACE),
                     Gdx.input.isKeyJustPressed(Input.Keys.Q), Gdx.input.isKeyJustPressed(Input.Keys.E));
             boolean ramming = run.isRamming();
+            playerEffects.update(step, run, oldX);
             ramEffects.update(step, ramming && !wasRamming, ramming, run.player, oldX, oldY);
             animationTime += step;
             for (GameRun.Cue cue : run.soundCues) assets.play(cue);
@@ -121,6 +123,7 @@ public class GameScreen extends ScreenAdapter {
         batch.begin();
         Circle pit = run.getPothole();
         if (pit != null) assets.drawPothole(batch, pit);
+        playerEffects.drawTrail(batch, assets, run);
         for (Enemy enemy : run.enemies) {
             if (enemy.isDisabled()) batch.setColor(0.48f, 0.78f, 1, 1);
             assets.drawEnemy(batch, enemy, animationTime);
@@ -137,8 +140,7 @@ public class GameScreen extends ScreenAdapter {
         }
         if (run.isFrozen()) batch.setColor(0.6f, 0.85f, 1, 1);
         else if (run.getDamageTimer() > 0 && frame == 0) batch.setColor(1, 0.46f, 0.55f, 0.62f);
-        assets.drawPlayer(batch, run.player, animationTime);
-        batch.setColor(Color.WHITE);
+        playerEffects.drawBody(batch, assets, run);
         batch.end();
     }
 
@@ -181,9 +183,10 @@ public class GameScreen extends ScreenAdapter {
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         for (int lamp = 0; lamp < 2; lamp++) {
-            float x = player.x + 8 + lamp * (player.width - 16);
-            float y = player.y + player.height - 4;
-            shapes.triangle(x, y, x - 27, y + 148, x + 27, y + 148,
+            float dx = lamp == 0 ? -8 : 8;
+            shapes.triangle(playerEffects.x(player, dx, 20), playerEffects.y(player, dx, 20),
+                    playerEffects.x(player, dx - 27, 168), playerEffects.y(player, dx - 27, 168),
+                    playerEffects.x(player, dx + 27, 168), playerEffects.y(player, dx + 27, 168),
                     HEADLIGHT, Color.CLEAR, Color.CLEAR);
         }
         shapes.end();
