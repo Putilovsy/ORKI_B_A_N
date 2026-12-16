@@ -38,6 +38,7 @@ public class Enemy {
     public final Rectangle bounds;
     private int hp;
     private float shotTimer = 0.6f;
+    private static final float PICKUP_RETREAT = 12f;
     private float age;
     private int horizontalDirection = 1;
     private final Vector2 target;
@@ -111,7 +112,7 @@ public class Enemy {
             case MOTORCYCLE -> patrol(delta, strength, roadLeft, roadRight, 430, 630);
             case PICKUP -> {
                 patrol(delta, strength, roadLeft, roadRight, 470, 600);
-                float escape = Math.max(0, age - 12);
+                float escape = Math.max(0, age - PICKUP_RETREAT);
                 float offset = escape < 2 ? 45 * escape * escape : 180 * (escape - 1);
                 bounds.y -= offset * strength;
             }
@@ -167,6 +168,8 @@ public class Enemy {
     // Выстрелы создаются после проверки попаданий и столкновений.
     public void updateAttacks(float delta, float strength, Rectangle player, Array<Bullet> bullets,
                               float roadLeft, float roadRight, float roadTop) {
+        // Начав отъезд, пикап больше не стреляет, даже если его задержала другая машина.
+        if (type == Type.PICKUP && age >= PICKUP_RETREAT) return;
         boolean onRoad = bounds.y + bounds.height / 2 <= roadTop && bounds.y > 0;
         if (!type.isBoss() || onRoad) shotTimer -= delta;
         if (onRoad) {

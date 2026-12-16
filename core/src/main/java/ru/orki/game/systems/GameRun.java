@@ -66,6 +66,7 @@ public class GameRun {
     private int freezeTrucksRemaining;
     private float freezeTruckTimer;
     private int bossesDefeated;
+    private float districtStart;
     private int nextBossScore = BOSS_INTERVAL;
 
     public void update(float delta, int moveX, boolean shooting) {
@@ -378,6 +379,7 @@ public class GameRun {
         soundCues.add(Cue.DESTROY);
         if (enemy == boss) {
             bossesDefeated++;
+            districtStart = distance;
             boss = null;
             nextBossScore = getScore() + BOSS_INTERVAL;
             healedHp = hp == 0 ? 0 : Math.min(2, MAX_HP - hp);
@@ -399,6 +401,8 @@ public class GameRun {
 
     public int getHp() { return hp; }
     public float getDamageTimer() { return damageTimer; }
+    public int getBossesDefeated() { return bossesDefeated; }
+    public float getDistrictDistance() { return distance - districtStart; }
     public float getDistance() { return distance; }
     public Circle getPothole() { return pothole; }
     public int getNextBossScore() { return nextBossScore; }

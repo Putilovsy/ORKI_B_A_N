@@ -28,6 +28,8 @@ public final class BetaChecks {
         shotTiming();
         hitEffects();
         spikesAndSlow();
+        pickupRetreat();
+        System.out.println("Night checks passed: district cycle and pickup retreat.");
         System.out.println("Demo checks passed: HUD boundary, reserved lane, shot cadence, impact lifetime.");
         System.out.println("Beta checks passed: generation, boss rotation, attacks, EMP, damage order, ram timing, freeze, traffic, game over.");
     }
@@ -77,6 +79,8 @@ public final class BetaChecks {
                 run.update(0, 0, false, false, false);
             }
             require(run.getBoss() == null, "destroy boss");
+            require(run.getBossesDefeated() == victoryCount + 1 && run.getDistrictDistance() == 0,
+                    "district starts only on victory");
             require(run.getHp() == GameRun.MAX_HP, "boss victory heals up to cap");
             require(run.getNextBossScore() == run.getScore() + GameRun.BOSS_INTERVAL, "next threshold");
         }
@@ -362,6 +366,24 @@ public final class BetaChecks {
             low = Math.min(low, bane.bounds.y);
         }
         require(low < 100 && !bane.reservesLane(), "charge completes after EMP and releases lane");
+    }
+
+    // Считаем только новые выстрелы, в том числе при ускорении после побед.
+    private static void pickupRetreat() {
+        for (float strength : new float[]{1, 1.4f, 2}) {
+            Enemy pickup = new Enemy(Enemy.Type.PICKUP, 200, 540);
+            Array<Bullet> shots = new Array<>();
+            Rectangle player = new Rectangle(210, 80, 32, 48);
+            for (int i = 0; i < 16 * 60; i++) {
+                pickup.updateMovement(STEP, strength, player, 60, 420);
+                if (i == 720) {
+                    require(shots.notEmpty(), "pickup fires on patrol");
+                    shots.clear();
+                }
+                pickup.updateAttacks(STEP, strength, player, shots, 60, 420, GameRun.ROAD_TOP);
+            }
+            require(shots.isEmpty(), "retreating pickup cannot fire");
+        }
     }
 
     private static void shotTiming() {

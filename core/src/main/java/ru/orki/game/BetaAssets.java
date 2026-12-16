@@ -23,7 +23,7 @@ public class BetaAssets implements Disposable {
     private final Texture player = smoothTexture("player.png");
     private final Texture pit = smoothTexture("pit.png");
     private final Texture[] iceShard = frames("ice_shard");
-    public final Texture road = texture("road");
+    public final Texture[] roads = {road("road"), road("docks"), road("bridge")};
     public final Texture menuBackdrop = smoothTexture("menu-hero.jpg");
     public final BitmapFont menuFontSmall = loadMenuFont("menu-font-small");
     public final BitmapFont menuFont = loadMenuFont("menu-font");
@@ -50,6 +50,12 @@ public class BetaAssets implements Disposable {
         Texture texture = new Texture(Gdx.files.classpath("beta/" + file + ".png"));
         texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         return texture;
+    }
+
+    private Texture road(String file) {
+        Texture tile = texture(file);
+        tile.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.Repeat);
+        return tile;
     }
 
     private Texture[] frames(String name) {
@@ -121,7 +127,7 @@ public class BetaAssets implements Disposable {
 
     @Override
     public void dispose() {
-        road.dispose();
+        for (Texture road : roads) road.dispose();
         menuBackdrop.dispose();
         menuFontSmall.dispose();
         menuFont.dispose();

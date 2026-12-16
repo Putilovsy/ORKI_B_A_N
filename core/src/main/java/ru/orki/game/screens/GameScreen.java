@@ -6,7 +6,9 @@ import com.badlogic.gdx.Preferences;
 import com.badlogic.gdx.ScreenAdapter;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.g2d.Sprite;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Circle;
 import com.badlogic.gdx.math.MathUtils;
@@ -22,6 +24,8 @@ import ru.orki.game.systems.GameRun;
 public class GameScreen extends ScreenAdapter {
     private static final Color HEADLIGHT = new Color(1f, 0.79f, 0.44f, 0.25f);
     private final MainGame game;
+    private final Sprite roadStrip = new Sprite();
+    private static final float BLEND_LENGTH = 180;
     private final GameRun run = new GameRun();
     private final ShapeRenderer shapes;
     private final SpriteBatch batch;
@@ -111,10 +115,7 @@ public class GameScreen extends ScreenAdapter {
     private void drawRoadAndTraffic() {
         int frame = (int) (animationTime * 10) % 2;
         batch.begin();
-        int tileHeight = assets.road.getHeight();
-        for (float y = -(run.getDistance() % tileHeight); y < GameRun.HEIGHT; y += tileHeight) {
-            batch.draw(assets.road, 0, y, GameRun.WIDTH, tileHeight);
-        }
+        drawDistrict();
         batch.end();
         drawHeadlights();
         batch.begin();
@@ -139,6 +140,39 @@ public class GameScreen extends ScreenAdapter {
         assets.drawPlayer(batch, run.player, animationTime);
         batch.setColor(Color.WHITE);
         batch.end();
+    }
+
+    // После победы граница районов проезжает по экрану с той же скоростью, что и разметка.
+    private void drawDistrict() {
+        int wins = run.getBossesDefeated();
+        Texture[] roads = assets.roads;
+        Texture current = roads[wins % roads.length];
+        float edge = GameRun.ROAD_TOP - run.getDistrictDistance();
+        if (wins == 0 || edge + BLEND_LENGTH <= 0) {
+            drawStrip(current, 0, GameRun.HEIGHT, 1, 1);
+            return;
+        }
+        drawStrip(roads[(wins - 1) % roads.length], 0, GameRun.HEIGHT, 1, 1);
+        // Не рисуем переход за краями игровой области при изменении размера окна.
+        float bottom = Math.max(0, edge);
+        float top = Math.min(GameRun.HEIGHT, edge + BLEND_LENGTH);
+        drawStrip(current, bottom, top, (bottom - edge) / BLEND_LENGTH, (top - edge) / BLEND_LENGTH);
+        if (edge + BLEND_LENGTH < GameRun.HEIGHT) {
+            drawStrip(current, edge + BLEND_LENGTH, GameRun.HEIGHT, 1, 1);
+        }
+    }
+
+    // Одинаковая мировая координата текстуры на стыках сохраняет непрерывную прокрутку.
+    private void drawStrip(Texture tile, float bottom, float top, float lowerAlpha, float upperAlpha) {
+        float offset = run.getDistance() % tile.getHeight();
+        roadStrip.setTexture(tile);
+        roadStrip.setRegion(0f, 1 - (offset + top) / tile.getHeight(),
+                1f, 1 - (offset + bottom) / tile.getHeight());
+        roadStrip.setBounds(0, bottom, GameRun.WIDTH, top - bottom);
+        float[] vertices = roadStrip.getVertices();
+        vertices[SpriteBatch.C1] = vertices[SpriteBatch.C4] = Color.toFloatBits(1f, 1f, 1f, lowerAlpha);
+        vertices[SpriteBatch.C2] = vertices[SpriteBatch.C3] = Color.toFloatBits(1f, 1f, 1f, upperAlpha);
+        roadStrip.draw(batch);
     }
 
     private void drawHeadlights() {
