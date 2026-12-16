@@ -21,6 +21,11 @@ public class Bullet {
         this.speedY = speedY;
     }
 
+    // Исходный спрайт смотрит вниз. Учитываем и поворот самонаводящейся ракеты.
+    public float getRotation() {
+        return MathUtils.atan2Deg(speedX, -speedY);
+    }
+
     public int getBarrelHp() { return barrelHp; }
     public float getAge() { return age; }
     public void expireIceBeam() { age = Enemy.ICE_BEAM_DURATION; }

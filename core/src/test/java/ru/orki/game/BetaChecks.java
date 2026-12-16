@@ -23,6 +23,12 @@ public final class BetaChecks {
         lethalDamagePreemptsAttack();
         ramIsSymmetric();
         trafficStopsAndResumes();
+        visibleTraffic();
+        chargeInTraffic();
+        shotTiming();
+        hitEffects();
+        spikesAndSlow();
+        System.out.println("Demo checks passed: HUD boundary, reserved lane, shot cadence, impact lifetime.");
         System.out.println("Beta checks passed: generation, boss rotation, attacks, EMP, damage order, ram timing, freeze, traffic, game over.");
     }
 
@@ -58,6 +64,7 @@ public final class BetaChecks {
             require(regulars.equals(unlocked), "stage roster " + unlocked + " vs " + regulars);
             run.enemies.clear();
             run.enemies.add(boss);
+            boss.bounds.y = 610; // Проверяем попадания по уже видимой машине.
             if (expected == Enemy.Type.BOSS_ROLLER) freezeReinforcements(run);
             run.bullets.clear();
             run.player.y = 95;
@@ -315,6 +322,94 @@ public final class BetaChecks {
 
     private static Bullet projectile(Bullet.Type type, float x, float y) {
         return new Bullet(type, x, y, 8, 8, 0, 0);
+    }
+
+    // Под панелью мотоцикл невидим, а частично выехавший уже уязвим.
+    private static void visibleTraffic() {
+        GameRun run = new GameRun();
+        Enemy bike = new Enemy(Enemy.Type.MOTORCYCLE, 200, GameRun.ROAD_TOP + 1);
+        run.enemies.add(bike);
+        run.bullets.add(projectile(Bullet.Type.PLAYER_SHOT, 210, GameRun.ROAD_TOP + 2));
+        run.update(0, 0, false);
+        require(bike.getHp() == 1 && run.getScore() == 0, "hidden bike survives");
+        bike.updateAttacks(1, 1, run.player, run.bullets, 60, 420, GameRun.ROAD_TOP);
+        require(!hasAttack(run.bullets, Bullet.Type.ENEMY_SHOT), "hidden bike cannot shoot");
+        bike.bounds.y = GameRun.ROAD_TOP - 14;
+        run.bullets.add(projectile(Bullet.Type.PLAYER_SHOT, 210, GameRun.ROAD_TOP - 8));
+        run.update(0, 0, false);
+        require(run.getScore() == 25 && run.enemies.isEmpty(), "visible portion takes damage");
+    }
+
+    private static void chargeInTraffic() {
+        GameRun run = new GameRun();
+        Enemy bane = new Enemy(Enemy.Type.BOSS_ARMORED, 100, 610);
+        Array<Bullet> shots = new Array<>();
+        for (int i = 0; i < 239; i++) stepEnemy(bane, run.player, shots);
+        Enemy bike = new Enemy(Enemy.Type.MOTORCYCLE, bane.bounds.x + 5, 460);
+        bike.disableByEmp();
+        run.enemies.add(bane);
+        run.enemies.add(bike);
+        for (int i = 0; i < 5; i++) run.update(STEP, 0, false);
+        require(!bane.reservesLane(), "blocked lane delays warning");
+        bike.bounds.x = bane.bounds.x - bike.bounds.width - 3;
+        run.update(STEP, 0, false);
+        require(bane.isWarningOfRam(), "free lane triggers warning");
+        bane.disableByEmp();
+        float low = 610;
+        for (int i = 0; i < 215; i++) {
+            run.update(STEP, 0, false);
+            requireSeparatedTraffic(run);
+            low = Math.min(low, bane.bounds.y);
+        }
+        require(low < 100 && !bane.reservesLane(), "charge completes after EMP and releases lane");
+    }
+
+    private static void shotTiming() {
+        for (int fps : new int[]{20, 30, 60, 144}) {
+            GameRun run = new GameRun();
+            for (int i = 0; i < fps * 10; i++) {
+                run.enemies.clear();
+                run.update(1f / fps, 0, true);
+            }
+            int shots = 0;
+            for (GameRun.Cue cue : run.soundCues) if (cue == GameRun.Cue.SHOT) shots++;
+            require(shots == 32, "shot cadence " + fps);
+            for (int i = 0; i < fps; i++) run.update(1f / fps, 0, false);
+            run.soundCues.clear();
+            run.update(STEP, 0, true);
+            run.update(STEP, 0, true);
+            require(run.soundCues.size == 1 && run.soundCues.first() == GameRun.Cue.SHOT, "no stored volley");
+        }
+    }
+
+    private static void spikesAndSlow() {
+        GameRun run = new GameRun();
+        Enemy truck = new Enemy(Enemy.Type.SMUGGLER, 200, 540);
+        truck.updateAttacks(1, 1, run.player, run.bullets, 60, 420, GameRun.ROAD_TOP);
+        Bullet spikes = run.bullets.first();
+        require(spikes.type == Bullet.Type.SPIKES && Math.abs(spikes.bounds.height - 20.3f) < 0.01f, "spike height");
+        spikes.bounds.setCenter(240, 140);
+        run.update(0, 0, false);
+        require(run.getHp() == 5, "transparent margin is safe");
+        Bullet beam = new Bullet(Bullet.Type.ICE_BEAM, 240, 310, 92, 620, 0, 0);
+        beam.move(0.9f);
+        run.bullets.add(beam);
+        run.update(STEP, 0, false);
+        require(run.getHp() == 4 && run.getDamageTimer() > 0 && run.isFrozen(), "damage while slowed");
+    }
+
+    private static void hitEffects() {
+        GameRun run = new GameRun();
+        Enemy pickup = new Enemy(Enemy.Type.PICKUP, 200, 500);
+        run.enemies.add(pickup);
+        for (int i = 0; i < 3; i++) {
+            run.bullets.add(projectile(Bullet.Type.PLAYER_SHOT, 210, 510));
+            run.update(STEP, 0, false);
+            if (i < 2) require(pickup.isFlashing() && run.bursts.isEmpty(), "nonlethal flash");
+        }
+        require(run.enemies.isEmpty() && run.getScore() == 60 && run.bursts.size == 1, "independent burst");
+        for (int i = 0; i < 16; i++) run.update(STEP, 0, false);
+        require(run.bursts.isEmpty(), "burst expires");
     }
 
     private static void require(boolean passed, String scenario) {

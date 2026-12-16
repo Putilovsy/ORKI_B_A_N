@@ -21,6 +21,8 @@ public class GameRun {
     public static final float EMP_WAVE_DURATION = 0.65f;
     private static final float PLAYER_START_Y = 80;
     public static final int WIDTH = 480, HEIGHT = 800;
+    public static final int ROAD_TOP = 743;
+    public static final float SLOW_DURATION = 1.8f;
     public static final int ROAD_LEFT = 60, ROAD_RIGHT = 420;
     public static final int MAX_HP = 5;
     public static final int MAX_ENEMIES = 5;
@@ -32,6 +34,20 @@ public class GameRun {
     public final Array<Enemy> enemies = new Array<>();
     public final Array<Bullet> bullets = new Array<>();
     public final Array<Cue> soundCues = new Array<>();
+    // После удаления машины остаются только координаты и возраст короткого взрыва.
+    public static class Burst {
+        public static final float LIFETIME = 0.24f;
+        public final float x, y, radius;
+        public float age;
+
+        Burst(Rectangle bounds) {
+            x = bounds.x + bounds.width / 2;
+            y = Math.min(ROAD_TOP - 5, bounds.y + bounds.height / 2);
+            radius = bounds.width * 0.7f;
+        }
+    }
+    public final Array<Burst> bursts = new Array<>();
+    private final Rectangle reservedLane = new Rectangle();
     private final Array<Enemy> ramHits = new Array<>();
     private float empCooldown, ramCooldown, ramTime, freezeTime, empWave;
     private float empX, empY;
@@ -59,6 +75,11 @@ public class GameRun {
     // Сначала обрабатывает попадания игрока, затем даёт выжившим врагам сделать ход.
     public void update(float delta, int moveX, boolean shooting, boolean empPressed, boolean ramPressed) {
         if (hp == 0) return;
+        for (int i = bursts.size - 1; i >= 0; i--) {
+            Burst burst = bursts.get(i);
+            burst.age += delta;
+            if (burst.age >= Burst.LIFETIME) bursts.removeIndex(i);
+        }
         distance += ROAD_SPEED * delta;
         damageTimer = Math.max(0, damageTimer - delta);
         healTime = Math.max(0, healTime - delta);
@@ -79,7 +100,8 @@ public class GameRun {
             if (isRamming() && resolvePlayerContact(i, enemy)) continue;
             float previousX = enemy.bounds.x;
             float previousY = enemy.bounds.y;
-            boolean canAttack = enemy.updateMovement(delta, strength, player, ROAD_LEFT, ROAD_RIGHT);
+            boolean clear = enemy.type != Type.BOSS_ARMORED || enemy.reservesLane() || laneIsClear(enemy);
+            boolean canAttack = enemy.updateMovement(delta, strength, player, ROAD_LEFT, ROAD_RIGHT, clear);
             if (canAttack) keepClearOfTraffic(enemy, previousX, previousY, delta);
             if (enemy.bounds.y + enemy.bounds.height < 0) {
                 enemies.removeIndex(i);
@@ -87,8 +109,22 @@ public class GameRun {
             }
             if (resolvePlayerContact(i, enemy)) continue;
             if (hp == 0) return;
-            if (canAttack) enemy.updateAttacks(delta, strength, player, bullets, ROAD_LEFT, ROAD_RIGHT, HEIGHT);
+            if (canAttack) enemy.updateAttacks(delta, strength, player, bullets, ROAD_LEFT, ROAD_RIGHT, ROAD_TOP);
         }
+    }
+
+    // На время предупреждения, рывка и возврата другие машины объезжают весь коридор.
+    private Rectangle lane(Enemy bane) {
+        return reservedLane.set(bane.bounds.x, PLAYER_START_Y, bane.bounds.width,
+                Enemy.BOSS_Y + bane.bounds.height - PLAYER_START_Y);
+    }
+
+    private boolean laneIsClear(Enemy bane) {
+        Rectangle area = lane(bane);
+        for (Enemy other : enemies) {
+            if (other != bane && area.overlaps(other.bounds)) return false;
+        }
+        return true;
     }
 
     // Проверяем весь путь по каждой оси, чтобы машины тормозили у соседей и могли разъехаться.
@@ -100,7 +136,7 @@ public class GameRun {
         float targetY = previousY + MathUtils.clamp(bounds.y - previousY, -maxLongitudinalStep, maxLongitudinalStep);
         for (Enemy other : enemies) {
             if (other == enemy) continue;
-            Rectangle neighbor = other.bounds;
+            Rectangle neighbor = other.reservesLane() ? lane(other) : other.bounds;
             if (previousY >= neighbor.y + neighbor.height || previousY + bounds.height <= neighbor.y) continue;
             targetX = limitTravel(previousX, targetX, bounds.width, neighbor.x, neighbor.width);
         }
@@ -108,7 +144,7 @@ public class GameRun {
 
         for (Enemy other : enemies) {
             if (other == enemy) continue;
-            Rectangle neighbor = other.bounds;
+            Rectangle neighbor = other.reservesLane() ? lane(other) : other.bounds;
             if (bounds.x >= neighbor.x + neighbor.width || bounds.x + bounds.width <= neighbor.x) continue;
             targetY = limitTravel(previousY, targetY, bounds.height, neighbor.y, neighbor.height);
         }
@@ -143,10 +179,12 @@ public class GameRun {
         float speed = !isRamming() && freezeTime > 0 ? 105 : 300;
         player.x = MathUtils.clamp(player.x + moveX * speed * delta, ROAD_LEFT, ROAD_RIGHT - player.width);
 
-        shotTimer -= delta;
+        // Переносим остаток времени только при непрерывной стрельбе.
+        if (shotTimer > 0) shotTimer -= delta;
+        if (!shooting) shotTimer = Math.max(0, shotTimer);
         if (shooting && shotTimer <= 0) {
             bullets.add(new Bullet(Bullet.Type.PLAYER_SHOT, player.x + player.width / 2, player.y + player.height, 8, 8, 0, 550));
-            shotTimer = PLAYER_SHOT_INTERVAL;
+            shotTimer += PLAYER_SHOT_INTERVAL;
             soundCues.add(Cue.SHOT);
         }
     }
@@ -231,7 +269,6 @@ public class GameRun {
         if (isEntryClear(type, x)) enemies.add(new Enemy(type, x, HEIGHT));
     }
 
-    // Учитываем и грузовики, которые уже были на трассе при появлении Фриза.
     private void updateFreezeReinforcements(float delta) {
         if (freezeTrucksRemaining == 0) return;
         freezeTruckTimer -= delta;
@@ -298,11 +335,11 @@ public class GameRun {
             Rectangle b = bullet.bounds;
             if (bullet.type == Bullet.Type.ICE_BEAM) {
                 if (bullet.getAge() >= Enemy.ICE_BEAM_DURATION) bullets.removeIndex(i);
-                else if (bullet.getAge() >= 0.85f && b.overlaps(player) && !isRamming()) freezeTime = 1.8f;
+                else if (bullet.getAge() >= 0.85f && b.overlaps(player) && !isRamming()) freezeTime = SLOW_DURATION;
                 continue;
             }
             boolean broken = bullet.type == Bullet.Type.BARREL && bullet.getBarrelHp() == 0;
-            if (broken || b.y > HEIGHT || b.y + b.height < 0 || b.x + b.width < ROAD_LEFT || b.x > ROAD_RIGHT) {
+            if (broken || b.y >= ROAD_TOP || b.y + b.height < 0 || b.x + b.width < ROAD_LEFT || b.x > ROAD_RIGHT) {
                 bullets.removeIndex(i);
             } else if (bullet.type != Bullet.Type.PLAYER_SHOT && b.overlaps(player)) {
                 damagePlayer();
@@ -325,7 +362,7 @@ public class GameRun {
     private boolean hitEnemy(Rectangle bullet) {
         for (int i = 0; i < enemies.size; i++) {
             Enemy enemy = enemies.get(i);
-            if (bullet.overlaps(enemy.bounds)) {
+            if (bullet.y < ROAD_TOP && enemy.bounds.y < ROAD_TOP && bullet.overlaps(enemy.bounds)) {
                 if (enemy.takeHit()) destroyEnemy(i);
                 return true;
             }
@@ -336,6 +373,7 @@ public class GameRun {
     // Любой способ уничтожения даёт одинаковую награду и продвигает цикл боссов.
     private void destroyEnemy(int index) {
         Enemy enemy = enemies.removeIndex(index);
+        bursts.add(new Burst(enemy.bounds));
         killPoints += enemy.type.points;
         soundCues.add(Cue.DESTROY);
         if (enemy == boss) {
@@ -372,5 +410,7 @@ public class GameRun {
     public float getEmpX() { return empX; }
     public float getEmpY() { return empY; }
     public int getHealedHp() { return healTime > 0 ? healedHp : 0; }
+    public float getSlowTime() { return freezeTime; }
+    public float getHealTime() { return healTime; }
     public boolean isFrozen() { return freezeTime > 0; }
 }

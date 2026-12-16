@@ -6,6 +6,7 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Array;
 
 public class Enemy {
+    public static final float BOSS_Y = 610;
     public static final float BANE_WARNING = 1.2f;
     private static final float BANE_PATROL = 4f, BANE_OUTBOUND = 0.62f, BANE_RETURN = 0.95f;
     public static final float ICE_BEAM_DURATION = 1.4f;
@@ -46,6 +47,13 @@ public class Enemy {
     private float barrelTimer;
     private float empStun;
     private float chargePhase;
+    private float hitFlash;
+
+    public boolean isFlashing() { return hitFlash > 0; }
+
+    public boolean reservesLane() {
+        return type == Type.BOSS_ARMORED && chargePhase >= BANE_PATROL;
+    }
     private boolean iceSalvoNext;
     private Bullet iceBeam;
 
@@ -81,12 +89,19 @@ public class Enemy {
 
     public boolean takeDamage(int damage) {
         hp = Math.max(0, hp - damage);
+        if (damage > 0) hitFlash = 0.08f;
         if (hp == 0 && iceBeam != null) iceBeam.expireIceBeam();
         return hp == 0;
     }
 
     // Возвращает готовность действовать в этом кадре после проверки ЭМИ.
     public boolean updateMovement(float delta, float strength, Rectangle player, float roadLeft, float roadRight) {
+        return updateMovement(delta, strength, player, roadLeft, roadRight, true);
+    }
+
+    public boolean updateMovement(float delta, float strength, Rectangle player, float roadLeft, float roadRight,
+                                  boolean laneClear) {
+        hitFlash = Math.max(0, hitFlash - delta);
         if (empStun > 0) {
             empStun -= delta;
             return false;
@@ -114,11 +129,16 @@ public class Enemy {
                 bounds.y -= Math.max(0, age - 14) * 95 * strength;
             }
             case BOSS_VAN, BOSS_ARMORED, BOSS_ROLLER -> {
-                if (!isCastingIceBeam()) bounds.y = Math.max(610, bounds.y - delta * 110);
+                if (!isCastingIceBeam()) bounds.y = Math.max(BOSS_Y, bounds.y - delta * 110);
                 boolean canPatrol = !isCastingIceBeam();
-                if (type == Type.BOSS_ARMORED && bounds.y <= 610) {
+                if (type == Type.BOSS_ARMORED && bounds.y <= BOSS_Y) {
                     // Сначала показываем полосу угрозы, затем таран идёт строго по ней.
-                    chargePhase = (chargePhase + delta) % (BANE_PATROL + BANE_WARNING + BANE_OUTBOUND + BANE_RETURN);
+                    // При занятой полосе продолжаем патруль и повторяем проверку на следующем кадре.
+                    if (!reservesLane() && chargePhase + delta >= BANE_PATROL && !laneClear) {
+                        chargePhase = BANE_PATROL - MathUtils.FLOAT_ROUNDING_ERROR;
+                    } else {
+                        chargePhase = (chargePhase + delta) % (BANE_PATROL + BANE_WARNING + BANE_OUTBOUND + BANE_RETURN);
+                    }
                     canPatrol = chargePhase < BANE_PATROL;
                 }
                 float speed = switch (type) {
@@ -132,7 +152,7 @@ public class Enemy {
                     if (charge > 0) {
                         float reach = charge <= BANE_OUTBOUND ? charge / BANE_OUTBOUND
                                 : 1 - (charge - BANE_OUTBOUND) / BANE_RETURN;
-                        bounds.y = 610 - 530 * reach;
+                        bounds.y = BOSS_Y - 530 * reach;
                     }
                 }
                 if (bounds.x <= roadLeft || bounds.x + bounds.width >= roadRight) {
@@ -146,8 +166,8 @@ public class Enemy {
 
     // Выстрелы создаются после проверки попаданий и столкновений.
     public void updateAttacks(float delta, float strength, Rectangle player, Array<Bullet> bullets,
-                              float roadLeft, float roadRight, float screenHeight) {
-        boolean onRoad = bounds.y + bounds.height <= screenHeight && bounds.y > 0;
+                              float roadLeft, float roadRight, float roadTop) {
+        boolean onRoad = bounds.y + bounds.height / 2 <= roadTop && bounds.y > 0;
         if (!type.isBoss() || onRoad) shotTimer -= delta;
         if (onRoad) {
             if (type == Type.BOSS_VAN) {
@@ -158,7 +178,7 @@ public class Enemy {
                 }
             }
             // Бэйн стреляет только на патруле. Подготовка, рывок и возврат занимают всю машину.
-            boolean baneBusyRamming = type == Type.BOSS_ARMORED && chargePhase >= BANE_PATROL;
+            boolean baneBusyRamming = reservesLane();
             if (shotTimer <= 0 && !baneBusyRamming && !isCastingIceBeam()) {
                 fire(player, bullets, strength, roadLeft, roadRight);
             }
@@ -202,7 +222,7 @@ public class Enemy {
             }
             case ARMORED_VAN -> shotTimer = 1;
             case SMUGGLER -> {
-                bullets.add(new Bullet(Bullet.Type.SPIKES, x, y, 28, 29, 0, -180));
+                bullets.add(new Bullet(Bullet.Type.SPIKES, x, y, 28, 29 * 0.7f, 0, -180));
                 shotTimer = 1.65f / strength;
             }
             case BOSS_ARMORED -> {

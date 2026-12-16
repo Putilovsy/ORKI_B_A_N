@@ -95,18 +95,20 @@ public class BetaAssets implements Disposable {
             batch.setColor(1f, 0.62f, 0.49f, 1f);
         }
         switch (bullet.type) {
-            case PLAYER_SHOT -> drawTracer(batch, sprite, b, 0.78f, b.height + 16 + frame * 2);
-            case ENEMY_SHOT -> drawTracer(batch, sprite, b, 0.23f, b.height + 14 + frame * 2);
-            case ROCKET -> drawTracer(batch, sprite, b, 0.37f, b.height + 9 + frame * 2);
-            case SPIKES -> batch.draw(sprite, b.x, b.y + b.height * 0.15f, b.width, b.height * 0.7f);
+            case PLAYER_SHOT -> drawTracer(batch, sprite, bullet, 0.78f, b.height + 16 + frame * 2);
+            case ENEMY_SHOT -> drawTracer(batch, sprite, bullet, 0.23f, b.height + 14 + frame * 2);
+            case ROCKET -> drawTracer(batch, sprite, bullet, 0.37f, b.height + 9 + frame * 2);
             default -> draw(batch, sprite, b);
         }
         batch.setColor(1f, 1f, 1f, 1f);
     }
 
     // Корпус снаряда совпадает с центром попадания, а хвост тянется за ним.
-    private void drawTracer(SpriteBatch batch, Texture sprite, Rectangle b, float anchor, float height) {
-        batch.draw(sprite, b.x, b.y + b.height / 2 - height * anchor, b.width, height);
+    private void drawTracer(SpriteBatch batch, Texture sprite, Bullet bullet, float anchor, float height) {
+        Rectangle b = bullet.bounds;
+        float angle = bullet.type == Bullet.Type.PLAYER_SHOT ? 0 : bullet.getRotation();
+        batch.draw(sprite, b.x, b.y + b.height / 2 - height * anchor, b.width / 2, height * anchor,
+                b.width, height, 1, 1, angle, 0, 0, sprite.getWidth(), sprite.getHeight(), false, false);
     }
 
     public void draw(SpriteBatch batch, Texture texture, Rectangle bounds) {

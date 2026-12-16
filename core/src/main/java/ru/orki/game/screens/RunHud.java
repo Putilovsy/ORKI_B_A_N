@@ -24,7 +24,7 @@ final class RunHud {
 
     void drawPanels(GameRun run) {
         shapes.setColor(BACKDROP);
-        shapes.rect(0, 743, GameRun.WIDTH, 57);
+        shapes.rect(0, GameRun.ROAD_TOP, GameRun.WIDTH, GameRun.HEIGHT - GameRun.ROAD_TOP);
         shapes.rect(0, 0, GameRun.WIDTH, 53);
 
         card(12, 750, 119, 43, armorColor(run));
@@ -46,11 +46,13 @@ final class RunHud {
         abilityPanel(144, run.getRamCooldown(), GameRun.RAM_COOLDOWN, MenuSkin.GOLD);
         if (run.isFrozen()) {
             card(276, 6, 192, 41, ICE);
+            meter(288, 13, 167, 4, run.getSlowTime() / GameRun.SLOW_DURATION, ICE);
         } else {
             skin.drawKeycap(281, 16, 35, TRACK);
             skin.drawKeycap(374, 16, 46, TRACK);
         }
 
+        if (run.getHealedHp() > 0) card(4, healY(run), 54, 24, ARMOR);
         if (boss != null && boss.isWarningOfRam()) {
             card(166, 696, 148, 29, MenuSkin.DANGER);
         }
@@ -58,9 +60,10 @@ final class RunHud {
 
     void drawText(GameRun run) {
         skin.label("ARMOR", 22, 784, 16, MenuSkin.MUTED);
-        String armorValue = run.getHealedHp() > 0
-                ? "+" + run.getHealedHp() + " HP"
-                : run.getHp() + " / " + GameRun.MAX_HP;
+        String armorValue = run.getHp() + " / " + GameRun.MAX_HP;
+        if (run.getHealedHp() > 0) {
+            skin.centerLabel("+" + run.getHealedHp() + " HP", 31, healY(run) + 18, 16, ARMOR);
+        }
         skin.rightLabel(armorValue, 120, 784, 16, armorColor(run));
 
         Enemy boss = run.getBoss();
@@ -86,13 +89,20 @@ final class RunHud {
         abilityText(12, "Q", "EMP", run.getEmpCooldown(), ICE);
         abilityText(144, "E", "RAM", run.getRamCooldown(), MenuSkin.GOLD);
         if (run.isFrozen()) {
-            skin.centerLabel("FROZEN", 372, 33, 22, ICE);
+            skin.label("SLOWED", 288, 39, 19, ICE);
+            int tenths = MathUtils.ceil(run.getSlowTime() * 10);
+            skin.rightLabel(tenths / 10 + "." + tenths % 10 + " SEC", 455, 37, 16, ICE);
         } else {
             skin.keycapText("A / D", 281, 16, 35, MenuSkin.PAPER);
             skin.label("MOVE", 322, 30, 15, MenuSkin.MUTED);
             skin.keycapText("SPACE", 374, 16, 46, MenuSkin.PAPER);
             skin.label("FIRE", 426, 30, 15, MenuSkin.MUTED);
         }
+    }
+
+    // Поднимаем уведомление рядом с бронёй, не заменяя текущие HP.
+    private float healY(GameRun run) {
+        return 715 - 14 * Math.min(1, run.getHealTime());
     }
 
     private Color armorColor(GameRun run) {

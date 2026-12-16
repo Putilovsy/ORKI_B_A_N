@@ -124,6 +124,12 @@ public class GameScreen extends ScreenAdapter {
             if (enemy.isDisabled()) batch.setColor(0.48f, 0.78f, 1, 1);
             assets.drawEnemy(batch, enemy, animationTime);
             batch.setColor(Color.WHITE);
+            if (enemy.isFlashing()) {
+                // Второй проход подсвечивает только непрозрачные части спрайта.
+                batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+                assets.drawEnemy(batch, enemy, animationTime);
+                batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+            }
         }
         for (Bullet bullet : run.bullets) {
             if (bullet.type != Bullet.Type.ICE_BEAM) assets.drawProjectile(batch, bullet, frame);
@@ -176,6 +182,8 @@ public class GameScreen extends ScreenAdapter {
             shapes.rect(left, b.y, 2, b.height);
             shapes.rect(right - 2, b.y, 2, b.height);
         }
+        for (GameRun.Burst burst : run.bursts) drawBurst(burst);
+        if (run.getDamageTimer() > 0) drawDamageGlow();
         ramEffects.draw(shapes, run.player, run.isRamming());
         if (run.getEmpWave() > 0) drawEmpWave();
         hud.drawPanels(run);
@@ -186,10 +194,50 @@ public class GameScreen extends ScreenAdapter {
         Gdx.gl.glDisable(GL20.GL_BLEND);
     }
 
+    // Вспышка, расширяющееся кольцо и искры не участвуют в столкновениях.
+    private void drawBurst(GameRun.Burst burst) {
+        float t = burst.age / GameRun.Burst.LIFETIME;
+        float radius = burst.radius * (0.32f + t);
+        shapes.setColor(1, 0.30f, 0.04f, 0.32f * (1 - t));
+        shapes.circle(burst.x, burst.y, radius, 24);
+        shapes.setColor(1, 0.85f, 0.45f, 1 - t);
+        shapes.circle(burst.x, burst.y, burst.radius * 0.33f * (1 - t), 18);
+        for (int i = 0; i < 16; i++) {
+            float a = i * 22.5f;
+            float dx = MathUtils.cosDeg(a), dy = MathUtils.sinDeg(a);
+            float x = burst.x + dx * radius, y = burst.y + dy * radius;
+            shapes.setColor(1, 0.55f, 0.13f, 1 - t);
+            shapes.rectLine(x, y, burst.x + MathUtils.cosDeg(a + 22.5f) * radius,
+                    burst.y + MathUtils.sinDeg(a + 22.5f) * radius, 2);
+            float spark = radius * (1.1f + (i * 7 % 5) * 0.16f);
+            float length = (1 - t) * (4 + i % 4 * 3);
+            shapes.setColor(1, 0.83f, 0.42f, 1 - t);
+            shapes.rectLine(burst.x + dx * spark, burst.y + dy * spark,
+                    burst.x + dx * (spark + length), burst.y + dy * (spark + length), 1.6f);
+        }
+    }
+
+    // Контур остаётся видимым даже при голубой окраске от луча Фриза.
+    private void drawDamageGlow() {
+        Rectangle car = run.player;
+        float alpha = Math.min(1, run.getDamageTimer() * 2);
+        for (int side = -1; side <= 1; side += 2) {
+            float x = car.x + car.width / 2 + side * (car.width / 2 + 4);
+            for (int end = -1; end <= 1; end += 2) {
+                float y = car.y + car.height / 2 + end * (car.height / 2 + 4);
+                shapes.setColor(1, 0.10f, 0.12f, 0.22f * alpha);
+                shapes.rectLine(x, y, x, y - end * 17, 8);
+                shapes.setColor(1, 0.25f, 0.25f, alpha);
+                shapes.rectLine(x, y, x, y - end * 17, 2);
+                shapes.rectLine(x, y, x - side * 10, y, 2);
+            }
+        }
+    }
+
     private void drawOverlay() {
         Color accent = paused ? MenuSkin.GOLD : MenuSkin.DANGER;
         shapes.setColor(0.016f, 0.028f, 0.05f, 0.73f);
-        shapes.rect(0, 53, GameRun.WIDTH, 690);
+        shapes.rect(0, 53, GameRun.WIDTH, GameRun.ROAD_TOP - 53);
         shapes.setColor(0, 0, 0, 0.46f);
         shapes.rect(44, 293, 398, 252);
         shapes.setColor(MenuSkin.PANEL);
